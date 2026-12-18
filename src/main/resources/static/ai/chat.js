@@ -47,7 +47,8 @@ export async function chatView(section, conversationId, refresh) {
   </form>`;
   const heading = section ? section.title + ' · AI 问答' : '通用 AI 问答';
   const actions = aBtn('切换课程','#ai','secondary') +
-    (section ? aBtn('课程资料','#course/'+encodeURIComponent(section.id)+'/materials','secondary') : '');
+    (section ? aBtn('课程资料','#course/'+encodeURIComponent(section.id)+'/materials','secondary')+
+      aBtn('翻转课堂',route+'/flip','primary') : '');
   return {
     caption:'AI助学',
     html:title(heading,section ? [section.code,section.term].filter(Boolean).join(' · ') : '跨课程学习与概念解释',actions)+

@@ -274,3 +274,16 @@ CREATE TABLE IF NOT EXISTS ai_chat_turns (
  UNIQUE(conversation_id,turn_no),
  FOREIGN KEY(conversation_id) REFERENCES ai_conversations(id)
 );
+
+CREATE TABLE IF NOT EXISTS ai_flip_sessions (
+ id VARCHAR(36) PRIMARY KEY, student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL,
+ topic_id VARCHAR(36) NOT NULL, topic_title VARCHAR(140) NOT NULL, state VARCHAR(20) NOT NULL,
+ initial_explanation TEXT, initial_feedback TEXT, key_condition TEXT, misconception TEXT, follow_up TEXT,
+ revision TEXT, revision_feedback TEXT, variant_question TEXT, variant_options TEXT,
+ correct_index INT, rationale TEXT, selected_index INT, correct BOOLEAN,
+ material_based BOOLEAN, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(student_id) REFERENCES people(id),
+ FOREIGN KEY(section_id) REFERENCES sections(id),
+ FOREIGN KEY(topic_id) REFERENCES lesson_topics(id)
+);
