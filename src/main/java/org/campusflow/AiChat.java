@@ -62,9 +62,18 @@ class AiChat {
         var student = access.role(request,"student");
         String section = text(input,"section",36);
         if (!section.isEmpty()) access.section(student,section,false);
+        String topic = text(input,"topic",36);
+        if(!topic.isEmpty()) {
+            if(section.isEmpty()) throw bad("请先选择教学班");
+            exists(db.one("""
+                SELECT t.id FROM lesson_topics t JOIN lessons l ON l.id=t.lesson_id
+                WHERE t.id=? AND l.section_id=? AND l.state<>'planned'
+                """,topic,section));
+        }
         String id = Db.id();
         db.exec("INSERT INTO ai_conversations(id,student_id,section_id,title) VALUES(?,?,?,?)",
             id,access.person(student),section.isEmpty()?null:section,"新对话");
+        if(!topic.isEmpty()) db.exec("INSERT INTO ai_chat_topics(conversation_id,topic_id) VALUES(?,?)",id,topic);
         return Map.of("id",id);
     }
 
@@ -76,7 +85,9 @@ class AiChat {
             FROM ai_chat_turns WHERE conversation_id=? ORDER BY turn_no
             """,id);
         for (var turn : turns) turn.put("sources",readSources(string(turn,"sources")));
-        return Map.of("id",id,"section",string(record,"section_id"),"title",string(record,"title"),"turns",turns);
+        var topic=db.one("SELECT t.title FROM ai_chat_topics ct JOIN lesson_topics t ON t.id=ct.topic_id WHERE ct.conversation_id=?",id);
+        return Map.of("id",id,"section",string(record,"section_id"),"title",string(record,"title"),"turns",turns,
+            "topicTitle",topic==null?"":string(topic,"title"));
     }
 
     @PostMapping("/conversations/{id}/messages")
@@ -93,6 +104,8 @@ class AiChat {
         int next = history.isEmpty()?1:((Number)history.get(0).get("turn_no")).intValue()+1;
         if (next>100) throw bad("此会话已满，请新建会话");
         String retrieval = question;
+        var topic=db.one("SELECT t.title FROM ai_chat_topics ct JOIN lesson_topics t ON t.id=ct.topic_id WHERE ct.conversation_id=?",id);
+        if(topic!=null) retrieval += "\n"+string(topic,"title");
         if (!history.isEmpty()) retrieval += "\n"+string(history.get(0),"question");
         var sources = materials.search(section,retrieval);
         var messages = prompt(question,mode,history,sources);

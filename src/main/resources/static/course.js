@@ -38,9 +38,10 @@ export async function courseView(page,id,sub,extra,refresh) {
       ${l.state==='live'?aBtn(canWrite?'打开控制台':'进入课堂',classUrl(l.id),'primary'):''}
       ${l.state==='ended'&&l.deck_id?aBtn('回看课件',classUrl(l.id),'text'):''}
       ${canWrite?button('准备与记录','lesson',l.id)+aBtn('考勤','#attendance/'+l.id,'text'):''}
-      ${!student()||l.state!=='planned'?aBtn('知识点反馈','#topics/'+l.id,'text'):''}</div>`
+      ${!student()||l.state!=='planned'?aBtn('知识点反馈','#topics/'+l.id,'text')+aBtn('课堂练习','#ai-class/'+l.id,'text'):''}</div>`
     ])):empty('暂无课次',canWrite?'上传 PPTX 或 PDF 制作第一堂课。':'老师建好课次后会显示在这里。'),canWrite?button('上传课件','deck','','secondary'):'');
-    if(student())html+=`<div class="actions mt">${button('报告排课或名单问题','rosterRequest','','secondary')}</div>`;
+    if(student())html+=`<div class="actions mt">${aBtn('AI助学','#ai/'+id,'secondary')}${button('报告排课或名单问题','rosterRequest','','secondary')}</div>`;
+    if(canWrite)html+=`<div class="actions mt">${aBtn('知识图谱管理','#ai-staff/'+id,'secondary')}</div>`;
     if((data.scheduleChanges||[]).length)html+=`<div class="mt">${card('近期排课变更',table(['原日期','调整后','说明'],data.scheduleChanges.map(c=>[h(day(c.original_on)),h(day(c.held_on)+' '+clock(c.starts)+' · '+c.room+' · '+c.teacher),h(c.reason)])))}</div>`;
     if(canWrite)html+=`<div class="mt">${card('课件库',table(['课件','页数'],data.decks.map(d=>[h(d.name),h(d.pages+' 页')])) )}</div>`;
   } else if(key==='materials'){

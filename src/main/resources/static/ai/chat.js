@@ -40,7 +40,7 @@ export async function chatView(section, conversationId, refresh) {
     <small>${h(moment(item.updated))}</small></span></a>`).join('');
   const compose = `<form class="ai-compose" data-ai-form>
     <label class="field"><span>你的问题</span><textarea name="question" required maxlength="4000" rows="4"
-      placeholder="输入问题或你的解题过程"></textarea></label>
+      placeholder="输入问题或你的解题过程">${chat?.topicTitle&&!chat.turns.length?h('请讲解'+chat.topicTitle+'，并给出典型例题。'):''}</textarea></label>
     <div class="ai-compose-actions">${select('回答方式','mode',modes,'explain')}
       ${btn('发送','primary','submit',status.configured ? '' : 'disabled')}</div>
     <p data-ai-status role="status" class="muted">${status.configured ? '' : 'AI 服务尚未配置，请联系管理员。'}</p>
@@ -48,7 +48,8 @@ export async function chatView(section, conversationId, refresh) {
   const heading = section ? section.title + ' · AI 问答' : '通用 AI 问答';
   const actions = aBtn('切换课程','#ai','secondary') +
     (section ? aBtn('课程资料','#course/'+encodeURIComponent(section.id)+'/materials','secondary')+
-      aBtn('翻转课堂',route+'/flip','primary') : '');
+      aBtn('翻转课堂',route+'/flip','secondary')+aBtn('个人学情',route+'/analysis','secondary')+
+      aBtn('知识图谱',route+'/graph','secondary')+aBtn('复习自测',route+'/review','secondary') : '');
   return {
     caption:'AI助学',
     html:title(heading,section ? [section.code,section.term].filter(Boolean).join(' · ') : '跨课程学习与概念解释',actions)+

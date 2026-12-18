@@ -287,3 +287,29 @@ CREATE TABLE IF NOT EXISTS ai_flip_sessions (
  FOREIGN KEY(section_id) REFERENCES sections(id),
  FOREIGN KEY(topic_id) REFERENCES lesson_topics(id)
 );
+
+CREATE TABLE IF NOT EXISTS ai_knowledge_edges (
+ section_id VARCHAR(36) NOT NULL, from_node VARCHAR(36) NOT NULL, to_node VARCHAR(36) NOT NULL,
+ relation VARCHAR(20) NOT NULL, PRIMARY KEY(section_id,from_node,to_node,relation),
+ FOREIGN KEY(section_id) REFERENCES sections(id)
+);
+CREATE TABLE IF NOT EXISTS ai_chat_topics (
+ conversation_id VARCHAR(36) PRIMARY KEY, topic_id VARCHAR(36) NOT NULL,
+ FOREIGN KEY(conversation_id) REFERENCES ai_conversations(id),
+ FOREIGN KEY(topic_id) REFERENCES lesson_topics(id)
+);
+CREATE TABLE IF NOT EXISTS ai_quizzes (
+ id VARCHAR(36) PRIMARY KEY, section_id VARCHAR(36) NOT NULL, topic_id VARCHAR(36) NOT NULL,
+ student_id VARCHAR(36), kind VARCHAR(12) NOT NULL, question TEXT NOT NULL, options_json TEXT NOT NULL,
+ correct_index INT NOT NULL, rationale TEXT NOT NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(section_id) REFERENCES sections(id),
+ FOREIGN KEY(topic_id) REFERENCES lesson_topics(id),
+ FOREIGN KEY(student_id) REFERENCES people(id)
+);
+CREATE TABLE IF NOT EXISTS ai_quiz_attempts (
+ quiz_id VARCHAR(36) NOT NULL, student_id VARCHAR(36) NOT NULL, selected_index INT NOT NULL,
+ correct BOOLEAN NOT NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(quiz_id,student_id),
+ FOREIGN KEY(quiz_id) REFERENCES ai_quizzes(id),
+ FOREIGN KEY(student_id) REFERENCES people(id)
+);

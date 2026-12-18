@@ -5,6 +5,8 @@ import {courseView} from './course.js';
 import {classroom} from './classroom.js';
 import {learningView} from './learning.js';
 import {aiLearningView} from './ai/index.js';
+import {classroomPracticeView} from './ai/practice.js';
+import {graphView} from './ai/graph.js';
 
 const navigation = {
   student:[['home','学习工作台','home'],['schedule','我的课表','calendar'],['courses','我的课程','course'],['questions','我的疑问','flag'],['study','我的复习单','check'],['ai','AI助学','spark'],['requests','我的申请','list'],['messages','消息中心','bell']],
@@ -15,7 +17,7 @@ let generation=0, cleanup=()=>{};
 const roleName=()=>role(session.user?.role);
 const homeLabel=()=>navigation[session.user.role][0][1];
 const currentPath=()=>location.hash.slice(1).replace(/^\/+|\/+$/g,'')||'home';
-const knownHash = /^(home|schedule|courses|course|assignment|attendance|grades|admin|questions|requests|messages|notice|profile|class|projector|topics|study|ai)(\/|$)/;
+const knownHash = /^(home|schedule|courses|course|assignment|attendance|grades|admin|questions|requests|messages|notice|profile|class|projector|topics|study|ai|ai-class|ai-staff)(\/|$)/;
   
 const tabsHighlight=(path)=>path.startsWith('course/')||path.startsWith('assignment/')||path.startsWith('grades/')||path.startsWith('attendance/')?'courses':path;
 
@@ -224,6 +226,8 @@ async function route() {
       case 'questions':view=await questions();break;
       case 'topics':case 'study':view=await learningView(page,id,route);break;
       case 'ai':view=await aiLearningView(id,sub,route,path.split('/')[3]);break;
+      case 'ai-class':view=await classroomPracticeView(id,route);break;
+      case 'ai-staff':view=await graphView({id},null,route,true);break;
       case 'requests':view=await requests();break;
       case 'profile':view=profile();break;
       case 'admin':view=await adminView(id,route);break;

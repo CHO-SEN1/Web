@@ -28,7 +28,7 @@ export async function classroom(id,requested,projector,isCurrent) {
     ${projector?'':`<footer class="class-footer"><div class="actions">${btn('上一页','outline-light','button','data-prev')}<output data-page></output>${btn('下一页','outline-light','button','data-next')}</div>
        <div class="class-feedback">${learner?btn('跟上老师','outline-light','button','data-follow')+btn('这里没听懂','light','button','data-feedback')+
          btn('标记位置','outline-light','button','data-mark')+btn('签到','light','button','data-sign')+aBtn('知识点反馈','#topics/'+id,'outline-light'):''}</div>
-       <span data-sync aria-live="polite"></span></footer>`}
+       ${teacher||learner?aBtn('课堂练习','#ai-class/'+id,'outline-light'):''}<span data-sync aria-live="polite"></span></footer>`}
   </main>`;
   const el=sel=>root.querySelector(sel);
   const stage=el('.slide-stage'),frame=el('.slide-frame'),image=el('[data-slide]');
