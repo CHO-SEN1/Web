@@ -1,18 +1,21 @@
 import {aBtn, api, card, empty, h, title} from '../ui.js';
+import {chatView} from './chat.js';
 
 const caption = 'AI助学';
-export async function aiLearningView(sectionId) {
+
+export async function aiLearningView(sectionId, subroute, refresh) {
   if (sectionId) {
-    const section = await api('/ai/sections/' + encodeURIComponent(sectionId));
-    return {caption, html: title(section.title, [section.code, section.term].filter(Boolean).join(' · '),
-      aBtn('切换教学班', '#ai')) + card('现有学习资料',
-      `<div class="actions">${aBtn('课程资料', '#course/' + encodeURIComponent(section.id) + '/materials')}
-      ${aBtn('我的复习单', '#study')}</div>`)};
+    const section = sectionId === 'general' ? null : await api('/ai/sections/' + encodeURIComponent(sectionId));
+    return chatView(section, subroute, refresh);
   }
+
   const sections = await api('/ai/sections');
-  const rows = sections.map(section => `<a class="list-item" href="#ai/${encodeURIComponent(section.id)}">
+  const rows = sections.map(section => `<div class="list-item">
     <span class="item-copy"><b>${h(section.title)}</b>
     <small>${h([section.code, section.term].filter(Boolean).join(' · '))}</small></span>
-  </a>`).join('');
-  return {caption, html: title(caption) + card('选择教学班', rows || empty('暂无已选教学班'))};
+    <div class="actions">${aBtn('AI 问答','#ai/'+encodeURIComponent(section.id),'primary')}</div>
+  </div>`).join('');
+  return {caption, html: title(caption, '选择通用问答，或进入课程并结合教学资料学习。') +
+    card('AI 问答', '<div class="actions">' + aBtn('直接提问', '#ai/general', 'primary') + '</div>') +
+    card('选择教学班', rows || empty('暂无已选教学班'))};
 }

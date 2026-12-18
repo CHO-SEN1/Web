@@ -51,4 +51,6 @@ class FilesStore {
             .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                 .filename(string(row,"filename"),StandardCharsets.UTF_8).build().toString()).body(file);
     }
+
+    Path materialPath(String id) { return root.resolve(id); }
 }

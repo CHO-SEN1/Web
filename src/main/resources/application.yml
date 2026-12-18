@@ -44,6 +44,10 @@ spring:
       "[mail.smtp.timeout]": 8000
       "[mail.smtp.writetimeout]": 8000
 campusflow:
+  ai:
+    url: ${CAMPUSFLOW_AI_URL:}
+    key: ${CAMPUSFLOW_AI_KEY:}
+    model: ${CAMPUSFLOW_AI_MODEL:}
   storage: ${CAMPUSFLOW_STORAGE:instance/live}
   platform-password: ${CAMPUSFLOW_PLATFORM_PASSWORD:}
   school-contact-email: ${CAMPUSFLOW_SCHOOL_CONTACT_EMAIL:${spring.mail.username}}

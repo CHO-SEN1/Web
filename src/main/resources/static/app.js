@@ -223,7 +223,7 @@ async function route() {
       case 'notice':view=await notice(id);break;
       case 'questions':view=await questions();break;
       case 'topics':case 'study':view=await learningView(page,id,route);break;
-      case 'ai':view=await aiLearningView(id);break;
+      case 'ai':view=await aiLearningView(id,sub,route);break;
       case 'requests':view=await requests();break;
       case 'profile':view=profile();break;
       case 'admin':view=await adminView(id,route);break;
