@@ -4,9 +4,10 @@ import {loginScreen,profileSecurity,platformScreen} from './accounts.js';
 import {courseView} from './course.js';
 import {classroom} from './classroom.js';
 import {learningView} from './learning.js';
+import {aiLearningView} from './ai/index.js';
 
 const navigation = {
-  student:[['home','学习工作台','home'],['schedule','我的课表','calendar'],['courses','我的课程','course'],['questions','我的疑问','flag'],['study','我的复习单','check'],['requests','我的申请','list'],['messages','消息中心','bell']],
+  student:[['home','学习工作台','home'],['schedule','我的课表','calendar'],['courses','我的课程','course'],['questions','我的疑问','flag'],['study','我的复习单','check'],['ai','AI助学','spark'],['requests','我的申请','list'],['messages','消息中心','bell']],
   teacher:[['home','教学工作台','home'],['schedule','我的课表','calendar'],['courses','任教课程','course'],['messages','消息中心','bell']],
   admin:[['home','教务工作台','home'],['admin/users','账号与角色','people'],['admin/people','师生档案','people'],['admin/sections','课程与排课','course'],['admin/import','数据导入','import'],['admin/settings','教务基础资料','settings'],['admin/ops','通知与记录','list']]
 };
@@ -14,7 +15,8 @@ let generation=0, cleanup=()=>{};
 const roleName=()=>role(session.user?.role);
 const homeLabel=()=>navigation[session.user.role][0][1];
 const currentPath=()=>location.hash.slice(1).replace(/^\/+|\/+$/g,'')||'home';
-const knownHash = /^(home|schedule|courses|course|assignment|attendance|grades|admin|questions|requests|messages|notice|profile|class|projector|topics|study)(\/|$)/;
+const knownHash = /^(home|schedule|courses|course|assignment|attendance|grades|admin|questions|requests|messages|notice|profile|class|projector|topics|study|ai)(\/|$)/;
+  
 const tabsHighlight=(path)=>path.startsWith('course/')||path.startsWith('assignment/')||path.startsWith('grades/')||path.startsWith('attendance/')?'courses':path;
 
 const subtitle = (s) => `${week(s.weekday)} ${clock(s.starts)}–${clock(s.finishes)} · ${s.room}`;
@@ -35,7 +37,7 @@ function occurrences(data,value){
 function courseLink(row){return (row.substitute&&session.user.role==='teacher'&&row.lesson_id)?'#class/'+row.lesson_id:'#course/'+row.id;}
 
 function shell(content,path,caption,noticeCount=0) {
-  const curr=tabsHighlight(path);
+  const curr=path.startsWith('ai/')?'ai':tabsHighlight(path);
   const items=navigation[session.user.role];
   const crumb=caption||items.find(([id])=>id===curr)?.[1]||'CampusFlow';
   return `<div class="app-shell"><aside id="sidebar" class="sidebar">${brand()}
@@ -221,6 +223,7 @@ async function route() {
       case 'notice':view=await notice(id);break;
       case 'questions':view=await questions();break;
       case 'topics':case 'study':view=await learningView(page,id,route);break;
+      case 'ai':view=await aiLearningView(id);break;
       case 'requests':view=await requests();break;
       case 'profile':view=profile();break;
       case 'admin':view=await adminView(id,route);break;
