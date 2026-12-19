@@ -96,17 +96,23 @@ final class AiClient {
                     if(response.statusCode()<200||response.statusCode()>=300) throw unavailable();
                     var text=new StringBuilder();
                     var iterator=lines.iterator();
+                    boolean completed=false;
                     while(iterator.hasNext()) {
                         String line=iterator.next();
                         if(!line.startsWith("data:"))continue;
                         String data=line.substring(5).strip();
-                        if(data.equals("[DONE]"))break;
+                        if(data.equals("[DONE]")) {
+                            completed=true;
+                            break;
+                        }
                         var part=json.readTree(data);
                         if(part.hasNonNull("usage"))tokens=part.path("usage");
+                        if(part.hasNonNull("error"))throw unavailable();
                         String content=part.path("choices").path(0).path("delta").path("content").asText("");
                         if(!content.isEmpty()) {text.append(content);delta.accept(content);}
                         if(text.length()>24000)throw unavailable();
                     }
+                    if(!completed)throw unavailable();
                     answer=text.toString().strip();
                 }
             }

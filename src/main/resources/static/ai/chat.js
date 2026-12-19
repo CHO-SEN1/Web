@@ -103,12 +103,15 @@ export async function chatView(section, conversationId, refresh) {
         if (!String(form.elements.question.value).trim()) return;
         button.disabled = true;
         notice.textContent = 'AI 正在查找资料并思考…';
+        let pendingQuestion=null,pendingReply=null;
         try {
           if (!activeId) activeId = (await post('/ai/conversations',{section:sectionId})).id;
           const question=form.elements.question.value;
           messages.insertAdjacentHTML('beforeend',`<article class="ai-message ai-message-user"><b>我</b><div>${h(question)}</div></article>
             <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div data-stream-text>正在思考…</div></article>`);
-          const preview=messages.querySelector('[data-stream-text]');
+          pendingReply=messages.lastElementChild;
+          pendingQuestion=pendingReply.previousElementSibling;
+          const preview=pendingReply.querySelector('[data-stream-text]');
           let answer='';
           await streamMessage('/ai/conversations/'+encodeURIComponent(activeId)+'/messages/stream',{
             question,mode:form.elements.mode.value
@@ -120,6 +123,8 @@ export async function chatView(section, conversationId, refresh) {
           if (activeId !== conversationId) go(route+'/'+encodeURIComponent(activeId));
           else refresh();
         } catch (error) {
+          pendingQuestion?.remove();
+          pendingReply?.remove();
           if (form.isConnected) notice.textContent = error.message || '发送失败，请重试';
         } finally {
           if (form.isConnected) button.disabled = !status.configured;
