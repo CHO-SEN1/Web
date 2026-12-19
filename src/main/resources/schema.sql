@@ -258,3 +258,13 @@ CREATE TABLE IF NOT EXISTS import_alerts (
  updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(actor) REFERENCES users(id)
 );
+
+CREATE TABLE IF NOT EXISTS library_progress (
+ user_id VARCHAR(36) NOT NULL, book_id VARCHAR(48) NOT NULL,
+ chapter_no INT NOT NULL, last_read TIMESTAMP(3) NOT NULL,
+ PRIMARY KEY(user_id,book_id), FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS library_interests (
+ user_id VARCHAR(36) NOT NULL, category VARCHAR(32) NOT NULL,
+ PRIMARY KEY(user_id,category), FOREIGN KEY(user_id) REFERENCES users(id)
+);
