@@ -6,13 +6,21 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -24,19 +32,29 @@ class AiChat {
     private final AiClient client;
     private final AiMaterialSearch materials;
     private final ObjectMapper json;
+    private final AiUsage usage;
+    private final TransactionTemplate tx;
+    private final Set<String> pending=ConcurrentHashMap.newKeySet();
 
-    AiChat(Db db, Access access, AiClient client, AiMaterialSearch materials, ObjectMapper json) {
+    AiChat(Db db, Access access, AiClient client, AiMaterialSearch materials, ObjectMapper json,AiUsage usage,TransactionTemplate tx) {
         this.db = db;
         this.access = access;
         this.client = client;
         this.materials = materials;
         this.json = json;
+        this.usage=usage;
+        this.tx=tx;
     }
 
     @GetMapping("/status")
     Map<String,Object> status(HttpServletRequest request) {
         access.role(request,"student");
         return Map.of("configured",client.configured());
+    }
+
+    @GetMapping("/usage")
+    Map<String,Object> usage(HttpServletRequest request) {
+        return usage.summary(access.actor(request).id());
     }
 
     @GetMapping("/conversations")
@@ -91,9 +109,39 @@ class AiChat {
     }
 
     @PostMapping("/conversations/{id}/messages")
-    @Transactional
     Map<String,Object> send(HttpServletRequest request,@PathVariable String id,@RequestBody Map<String,Object> input) {
-        var record = owned(request,id,true);
+        return sendTurn(request,id,input,null);
+    }
+
+    @PostMapping("/conversations/{id}/messages/stream")
+    void stream(HttpServletRequest request,HttpServletResponse response,@PathVariable String id,
+                @RequestBody Map<String,Object> input) throws IOException {
+        owned(request,id,false);
+        response.setContentType("application/x-ndjson;charset=UTF-8");
+        response.setHeader("Cache-Control","no-store");
+        Consumer<Map<String,Object>> emit=event->{
+            try {
+                response.getWriter().println(json.writeValueAsString(event));
+                response.getWriter().flush();
+            } catch(IOException ex) {throw new UncheckedIOException(ex);}
+        };
+        try {
+            var result=sendTurn(request,id,input,delta->emit.accept(Map.of("type","delta","text",delta)));
+            emit.accept(Map.of("type","done","result",result));
+        } catch(Problem problem) {
+            emit.accept(Map.of("type","error","message",problem.getMessage()));
+        }
+    }
+
+    private Map<String,Object> sendTurn(HttpServletRequest request,String id,Map<String,Object> input,Consumer<String> delta) {
+        String scope=Schools.current().id()+":"+id;
+        if(!pending.add(scope))throw new Problem(HttpStatus.TOO_MANY_REQUESTS,"该会话已有请求正在处理中");
+        try {return generateTurn(request,id,input,delta);}
+        finally {pending.remove(scope);}
+    }
+
+    private Map<String,Object> generateTurn(HttpServletRequest request,String id,Map<String,Object> input,Consumer<String> delta) {
+        var record = owned(request,id,false);
         String question = required(input,"question",4000);
         String mode = option(input,"mode","explain","hint","steps","mistake","similar");
         var section = record.get("section_id") == null ? null : string(record,"section_id");
@@ -107,9 +155,9 @@ class AiChat {
         var topic=db.one("SELECT t.title FROM ai_chat_topics ct JOIN lesson_topics t ON t.id=ct.topic_id WHERE ct.conversation_id=?",id);
         if(topic!=null) retrieval += "\n"+string(topic,"title");
         if (!history.isEmpty()) retrieval += "\n"+string(history.get(0),"question");
-        var sources = materials.search(section,retrieval);
+        var sources = materials.semanticSearch(section,retrieval);
         var messages = prompt(question,mode,history,sources);
-        String answer = client.complete(messages);
+        String answer = client.complete(messages,"chat",delta);
         var cited = new LinkedHashSet<Integer>();
         var matcher = CITATION.matcher(answer);
         while (matcher.find()) {
@@ -124,12 +172,18 @@ class AiChat {
             "number",index,"source",sources.get(index-1).source())).toList();
         String sourceStatus = section==null?"general":references.isEmpty()?"insufficient":"cited";
         String turnId = Db.id();
-        db.exec("""
-            INSERT INTO ai_chat_turns(id,conversation_id,turn_no,question,answer,mode,sources,source_status)
-            VALUES(?,?,?,?,?,?,?,?)
-            """,turnId,id,next,question,answer,mode,writeSources(references),sourceStatus);
         String title = next==1?question.substring(0,Math.min(100,question.length())):string(record,"title");
-        db.exec("UPDATE ai_conversations SET title=?,updated=CURRENT_TIMESTAMP WHERE id=?",title,id);
+        String finalAnswer=answer;
+        tx.executeWithoutResult(status->{
+            owned(request,id,true);
+            if(db.count("SELECT COUNT(*) FROM ai_chat_turns WHERE conversation_id=?",id)!=next-1)
+                throw bad("会话已更新，请刷新后重试");
+            db.exec("""
+                INSERT INTO ai_chat_turns(id,conversation_id,turn_no,question,answer,mode,sources,source_status)
+                VALUES(?,?,?,?,?,?,?,?)
+                """,turnId,id,next,question,finalAnswer,mode,writeSources(references),sourceStatus);
+            db.exec("UPDATE ai_conversations SET title=?,updated=CURRENT_TIMESTAMP WHERE id=?",title,id);
+        });
         return Map.of("id",turnId,"answer",answer,"sources",references,"source_status",sourceStatus);
     }
 

@@ -36,7 +36,7 @@ final class AiQuizGenerator {
             """;
         try {
             String reply=client.complete(List.of(Map.of("role","system","content",instruction+"\n"+context),
-                Map.of("role","user","content",json.writeValueAsString(previousQuestions))));
+                Map.of("role","user","content",json.writeValueAsString(previousQuestions))),"selftest");
             if(reply.startsWith("```")) {
                 int start=reply.indexOf('\n'),end=reply.lastIndexOf("```");
                 if(start<0||end<=start) throw invalid();

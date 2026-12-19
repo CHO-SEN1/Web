@@ -313,3 +313,22 @@ CREATE TABLE IF NOT EXISTS ai_quiz_attempts (
  FOREIGN KEY(quiz_id) REFERENCES ai_quizzes(id),
  FOREIGN KEY(student_id) REFERENCES people(id)
 );
+CREATE TABLE IF NOT EXISTS ai_usage_events (
+ id VARCHAR(36) PRIMARY KEY, account_id VARCHAR(36) NOT NULL, model VARCHAR(120) NOT NULL,
+ purpose VARCHAR(30) NOT NULL, state VARCHAR(16) NOT NULL, input_tokens INT, output_tokens INT,
+ cache_hit_tokens INT, cache_miss_tokens INT, reasoning_tokens INT, estimated_cost DECIMAL(12,8),
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(account_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS ai_review_progress (
+ student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL, node_id VARCHAR(36) NOT NULL,
+ reviewed BOOLEAN NOT NULL DEFAULT FALSE, next_review DATE, updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(student_id,section_id,node_id),
+ FOREIGN KEY(student_id) REFERENCES people(id), FOREIGN KEY(section_id) REFERENCES sections(id)
+);
+CREATE TABLE IF NOT EXISTS ai_diagnostics (
+ student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL, node_id VARCHAR(36) NOT NULL,
+ evidence_hash VARCHAR(64) NOT NULL, result_json MEDIUMTEXT NOT NULL, updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(student_id,section_id,node_id),
+ FOREIGN KEY(student_id) REFERENCES people(id), FOREIGN KEY(section_id) REFERENCES sections(id)
+);

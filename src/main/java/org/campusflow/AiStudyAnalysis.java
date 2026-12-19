@@ -85,7 +85,8 @@ final class AiStudyAnalysis {
             LEFT JOIN ai_chat_topics ct ON ct.conversation_id=c.id WHERE c.section_id=? AND c.student_id=?
             """,section,person)) {
             var explicit=byTopic.get(string(row,"topic_id"));
-            var matches=explicit==null?match(nodes,string(row,"question"),""):List.of(explicit);
+            var recognized=match(nodes,string(row,"question"),"");
+            var matches=!recognized.isEmpty()?recognized:explicit!=null?List.of(explicit):List.<AiKnowledge.Node>of();
             for(var node:matches) add(clues,node,new Clue("ai_question",string(row,"question"),string(row,"created")));
         }
         var reports=new ArrayList<Report>();
@@ -128,6 +129,17 @@ final class AiStudyAnalysis {
             .filter(n->n.locations().stream().anyMatch(l->l.lessonId().equals(lesson))).toList();
         var exact=scope.stream().filter(n->lower.contains(AiKnowledge.normalized(n.title()))).toList();
         if(!exact.isEmpty()) return exact;
+        var terms=AiMaterialSearch.terms(body);
+        AiKnowledge.Node best=null;double bestScore=0,second=0;
+        for(var node:scope) {
+            var titleTerms=AiMaterialSearch.terms(node.title());
+            long overlap=titleTerms.stream().filter(terms::contains).count();
+            double score=titleTerms.isEmpty()?0:(double)overlap/titleTerms.size();
+            if(overlap<2)continue;
+            if(score>bestScore){second=bestScore;bestScore=score;best=node;}
+            else second=Math.max(second,score);
+        }
+        if(best!=null&&bestScore>=0.6&&bestScore-second>=0.2)return List.of(best);
         return !lesson.isBlank()&&scope.size()==1?scope:List.of();
     }
 }

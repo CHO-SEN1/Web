@@ -48,6 +48,10 @@ campusflow:
     url: ${CAMPUSFLOW_AI_URL:}
     key: ${CAMPUSFLOW_AI_KEY:}
     model: ${CAMPUSFLOW_AI_MODEL:}
+    daily-requests: ${CAMPUSFLOW_AI_DAILY_REQUESTS:80}
+    daily-tokens: ${CAMPUSFLOW_AI_DAILY_TOKENS:150000}
+    max-output-tokens: ${CAMPUSFLOW_AI_MAX_OUTPUT:2048}
+    concurrent-requests: ${CAMPUSFLOW_AI_CONCURRENCY:4}
   storage: ${CAMPUSFLOW_STORAGE:instance/live}
   platform-password: ${CAMPUSFLOW_PLATFORM_PASSWORD:}
   school-contact-email: ${CAMPUSFLOW_SCHOOL_CONTACT_EMAIL:${spring.mail.username}}

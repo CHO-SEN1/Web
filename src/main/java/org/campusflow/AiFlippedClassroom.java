@@ -68,34 +68,34 @@ class AiFlippedClassroom {
     }
 
     @PostMapping("/sessions/{id}/explanation")
-    @Transactional
     Map<String,Object> explain(HttpServletRequest request,@PathVariable String id,@RequestBody Map<String,Object> input) {
-        var row=owned(request,id,true);
+        var row=owned(request,id,false);
         expect(row,"explain");
         String explanation=required(input,"explanation",4000);
         var context=coach.context(string(row,"section_id"),string(row,"topic_title"));
         var feedback=coach.followUp(context,explanation);
-        db.exec("""
+        int changed=db.exec("""
             UPDATE ai_flip_sessions SET initial_explanation=?,initial_feedback=?,key_condition=?,misconception=?,
-                follow_up=?,material_based=?,state='revise',updated=CURRENT_TIMESTAMP WHERE id=?
+                follow_up=?,material_based=?,state='revise',updated=CURRENT_TIMESTAMP WHERE id=? AND state='explain'
             """,explanation,feedback.feedback(),feedback.keyCondition(),feedback.misconception(),feedback.question(),context.materialBased(),id);
+        if(changed!=1)throw bad("练习进度已更新，请刷新后继续");
         return view(owned(request,id,false));
     }
 
     @PostMapping("/sessions/{id}/revision")
-    @Transactional
     Map<String,Object> revise(HttpServletRequest request,@PathVariable String id,@RequestBody Map<String,Object> input) {
-        var row=owned(request,id,true);
+        var row=owned(request,id,false);
         expect(row,"revise");
         String revision=required(input,"revision",4000);
         var context=coach.context(string(row,"section_id"),string(row,"topic_title"));
         var variant=coach.variant(context,string(row,"initial_explanation"),string(row,"follow_up"),revision,
             string(row,"key_condition"),string(row,"misconception"));
-        db.exec("""
+        int changed=db.exec("""
             UPDATE ai_flip_sessions SET revision=?,revision_feedback=?,variant_question=?,variant_options=?,
-                correct_index=?,rationale=?,state='test',updated=CURRENT_TIMESTAMP WHERE id=?
+                correct_index=?,rationale=?,state='test',updated=CURRENT_TIMESTAMP WHERE id=? AND state='revise'
             """,revision,variant.feedback(),variant.question(),encodeOptions(variant.options()),
             variant.correctIndex(),variant.rationale(),id);
+        if(changed!=1)throw bad("练习进度已更新，请刷新后继续");
         return view(owned(request,id,false));
     }
 
