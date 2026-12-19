@@ -1,4 +1,5 @@
-import {aBtn, api, post, btn, card, empty, go, h, moment, onClick, root, select, title} from '../ui.js';
+import {aBtn, api, post, btn, card, empty, go, h, moment, onClick, root, select, title, session} from '../ui.js';
+import {formatAnswer} from './format.js';
 
 const modes = [
   ['explain','完整讲解'],
@@ -25,14 +26,41 @@ function transcript(turns) {
   if (!turns.length) return empty('有什么学习问题？','可以描述你的疑问、解题过程，或选择只给提示。');
   return turns.map(turn => `<article class="ai-message ai-message-user"><b>我</b><div>${h(turn.question)}</div>
     <small>${h(modes.find(mode => mode[0] === turn.mode)?.[1] || '问答')}</small></article>
-    <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div>${h(turn.answer)}</div>${references(turn)}</article>`).join('');
+    <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div class="ai-rich-answer">${formatAnswer(turn.answer)}</div>${references(turn)}</article>`).join('');
+}
+
+async function streamMessage(path,body,delta) {
+  const response=await fetch('/api'+path,{method:'POST',credentials:'same-origin',
+    headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify(body)});
+  if(!response.ok) {
+    const err=await response.json().catch(()=>({}));
+    throw new Error(err.error||'发送失败，请重试');
+  }
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let buffer='',result=null;
+  while(true) {
+    const {value,done}=await reader.read();
+    buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});
+    const lines=buffer.split('\n');buffer=lines.pop();
+    if(done&&buffer)lines.push(buffer);
+    for(const line of lines) {
+      if(!line.trim())continue;
+      const event=JSON.parse(line);
+      if(event.type==='delta')delta(event.text);
+      if(event.type==='error')throw new Error(event.message);
+      if(event.type==='done')result=event.result;
+    }
+    if(done)break;
+  }
+  if(!result)throw new Error('AI 响应中断，请刷新确认是否已保存');
+  return result;
 }
 
 export async function chatView(section, conversationId, refresh) {
   const sectionId = section?.id || '';
   const route = '#ai/' + encodeURIComponent(sectionId || 'general');
   const query = '?section=' + encodeURIComponent(sectionId);
-  const [conversations, status] = await Promise.all([api('/ai/conversations'+query),api('/ai/status')]);
+  const [conversations, status, usage] = await Promise.all([api('/ai/conversations'+query),api('/ai/status'),api('/ai/usage')]);
   const chat = conversationId ? await api('/ai/conversations/'+encodeURIComponent(conversationId)) : null;
   if (chat && chat.section !== sectionId) throw new Error('该会话属于另一学习范围，请切换会话。');
   const history = conversations.map(item => `<a class="list-item ai-history-item" href="${route}/${encodeURIComponent(item.id)}"
@@ -54,7 +82,8 @@ export async function chatView(section, conversationId, refresh) {
     caption:'AI助学',
     html:title(heading,section ? [section.code,section.term].filter(Boolean).join(' · ') : '跨课程学习与概念解释',actions)+
       `<div class="ai-chat-layout">
-        ${card('历史会话',history || empty('暂无会话'),btn('新建会话','primary','button','data-ai-new'),'ai-history')}
+        ${card('历史会话',`<p class="muted">今日调用 ${h(usage.requests)}/${h(usage.requestLimit)} · Token ${h(usage.totalTokens)}/${h(usage.tokenLimit)}<br>预计费用 ¥${h(Number(usage.estimatedCost).toFixed(4))}${usage.unknownUsage?' · 部分用量未知':''}</p>`+
+          (history || empty('暂无会话')),btn('新建会话','primary','button','data-ai-new'),'ai-history')}
         ${card(chat?.title || '新对话',`<div class="ai-transcript" data-ai-transcript aria-live="polite">${transcript(chat?.turns || [])}</div>${compose}`,'','ai-chat-panel')}
       </div>`,
     mount() {
@@ -76,8 +105,16 @@ export async function chatView(section, conversationId, refresh) {
         notice.textContent = 'AI 正在查找资料并思考…';
         try {
           if (!activeId) activeId = (await post('/ai/conversations',{section:sectionId})).id;
-          await post('/ai/conversations/'+encodeURIComponent(activeId)+'/messages',{
-            question:form.elements.question.value,mode:form.elements.mode.value
+          const question=form.elements.question.value;
+          messages.insertAdjacentHTML('beforeend',`<article class="ai-message ai-message-user"><b>我</b><div>${h(question)}</div></article>
+            <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div data-stream-text>正在思考…</div></article>`);
+          const preview=messages.querySelector('[data-stream-text]');
+          let answer='';
+          await streamMessage('/ai/conversations/'+encodeURIComponent(activeId)+'/messages/stream',{
+            question,mode:form.elements.mode.value
+          },text=>{
+            answer+=text;
+            if(preview.isConnected){preview.textContent=answer;messages.scrollTop=messages.scrollHeight;}
           });
           if (!form.isConnected) return;
           if (activeId !== conversationId) go(route+'/'+encodeURIComponent(activeId));

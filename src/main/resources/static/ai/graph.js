@@ -65,6 +65,28 @@ function teacherEditor(data) {
     <p data-form-error role="status"></p>${btn('保存关系','primary','submit')}</form>`);
 }
 
+function aiDraftPanel(data) {
+  if(!data.editable||!data.lessons?.length)return '';
+  return card('AI 生成知识图谱',`<p>从已开放课次的课件提取知识点与关系，审核后发布。</p>
+    <form class="form" data-graph-draft>${select('选择课次','lesson',data.lessons.map(l=>[l.id,l.title]))}
+      <p data-form-error role="status"></p>${btn('提取知识点与关系','primary','submit')}</form>
+    <div data-graph-preview></div>`);
+}
+
+function renderDraft(draft) {
+  return `<form class="form mt" data-graph-apply><h3>审核提取结果</h3>
+    ${draft.topics.map((t,i)=>`<label class="study-evidence"><input type="checkbox" name="topic" value="${i}" checked>
+      <b>${h(t.title)}</b> · ${t.page?'第 '+h(t.page)+' 页':'课程资料'}<p>${h(t.evidence)}</p></label>`).join('')}
+    <h3>关系建议</h3>${draft.edges.map((e,i)=>`<label class="list-item"><input type="checkbox" name="edge" value="${i}" checked>
+      ${h(draft.topics[e.from].title)} ${e.relation==='prerequisite'?'→':'↔'} ${h(draft.topics[e.to].title)}</label>`).join('')||'<p class="muted">暂无关系建议</p>'}
+    <p data-form-error role="status"></p>${btn('确认并发布选中项','primary','submit')}</form>`;
+}
+
+function diagnosticHtml(result) {
+  return `<p>${h(result.summary)}</p>${result.observations.map(item=>`<article class="study-evidence"><b>${h(item.ref.startsWith('E')?'作答证据 '+item.ref.slice(1):'提问线索 '+item.ref.slice(1))}</b>
+    <p>${h(item.finding)}</p></article>`).join('')}<h4>针对性复习步骤</h4><ol>${result.steps.map(step=>`<li>${h(step)}</li>`).join('')}</ol>`;
+}
+
 function detailPanel(data,detail,section,route) {
   const r=detail.report;
   const names=new Map(data.nodes.map(n=>[n.id,n.title]));
@@ -78,6 +100,8 @@ function detailPanel(data,detail,section,route) {
   }).join('');
   return card(r.node.title+'　·　知识点详情',`<div class="row">${statusBadge(r.status)}<small>最近 ${h(r.recentAnswers)} 次作答，${h(r.recentWrong)} 次错误</small></div>
     <p>${h(r.recommendation)}</p>${topicActions(section,r)}`)+
+    card('AI 深度错因诊断','<p>依据实际作答与本人提问生成分析，观察与推测分开呈现。</p><div data-diagnostic-result></div>',
+      btn('生成或更新诊断','primary','button','data-diagnose'))+
     card('相关课件与讲义',locationLinks(r.node)+(resources||''))+
     card('前置与关联知识点',related?`<div class="actions">${related}</div>`:empty('暂无关系'))+
     card('我的作答与错题',evidenceRows(r,section))+
@@ -93,12 +117,20 @@ export async function graphView(section,nodeId,refresh,teacher=false) {
   return {caption:teacher?'知识图谱管理':'AI助学',html:title(data.section.title+' · 课程知识图谱','',actions)+
       card('知识点网络',data.nodes.length?diagram(data,route,nodeId,teacher):empty('暂无知识点'),
         teacher&&data.editable?btn('导入已开放课次','secondary','button','data-import-lessons'):'')+
-      (teacher?teacherEditor(data):'')+card('知识点关系',edgeRows(data,teacher))+
+      (teacher?aiDraftPanel(data)+teacherEditor(data):'')+card('知识点关系',edgeRows(data,teacher))+
       (detail?`<div data-knowledge-detail>${detailPanel(data,detail,section.id,route)}</div>`:''),
     mount(){
       paint(data);
       if(!teacher){
         bindStudyActions(section.id);
+        onClick(root.querySelector('[data-diagnose]'),async()=>{
+          const output=root.querySelector('[data-diagnostic-result]');
+          output.textContent='正在分析作答证据…';
+          try {
+            const result=await post('/ai/analysis/'+encode(section.id)+'/nodes/'+encode(nodeId)+'/diagnose');
+            if(output.isConnected)output.innerHTML=diagnosticHtml(result);
+          }catch(error){if(output.isConnected)output.textContent=error.message;}
+        });
         if(detail)requestAnimationFrame(()=>root.querySelector('[data-knowledge-detail]')?.scrollIntoView({block:'start'}));
         return;
       }
@@ -106,6 +138,29 @@ export async function graphView(section,nodeId,refresh,teacher=false) {
         const result=await post('/ai/knowledge/'+encode(section.id)+'/import-lessons');
         toast('已导入 '+result.imported+' 个课次知识点');
         refresh();
+      });
+      const draftForm=root.querySelector('[data-graph-draft]');
+      if(draftForm)onForm(draftForm,async form=>{
+        const lesson=form.elements.lesson.value;
+        const preview=root.querySelector('[data-graph-preview]');
+        preview.textContent='AI 正在根据课件提取知识点…';
+        try {
+          const draft=await post('/ai/knowledge/'+encode(section.id)+'/suggest/'+encode(lesson));
+          if(!preview.isConnected)return;
+          preview.innerHTML=renderDraft(draft);
+          onForm(preview.querySelector('[data-graph-apply]'),async editor=>{
+            const values=new FormData(editor);
+            const chosen=values.getAll('topic').map(Number);
+            if(!chosen.length)throw new Error('至少选择一个知识点');
+            const topics=chosen.map(index=>draft.topics[index]);
+            const edges=values.getAll('edge').map(Number).map(index=>draft.edges[index])
+              .filter(e=>chosen.includes(e.from)&&chosen.includes(e.to))
+              .map(e=>({from:chosen.indexOf(e.from),to:chosen.indexOf(e.to),relation:e.relation}));
+            const result=await post('/ai/knowledge/'+encode(section.id)+'/apply/'+encode(lesson),{topics,edges});
+            toast('已发布 '+result.imported+' 个新知识点及 '+result.relations+' 条关系');
+            refresh();
+          });
+        }catch(error){if(preview.isConnected)preview.textContent=error.message;throw error;}
       });
       const form=root.querySelector('[data-edge-form]');
       if(form)onForm(form,async element=>{

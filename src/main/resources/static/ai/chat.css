@@ -27,6 +27,12 @@
   overflow-wrap: anywhere;
 }
 .ai-message > div:first-of-type { white-space: pre-wrap; line-height: 1.7; margin: 8px 0; }
+.ai-message .ai-rich-answer { white-space: normal; overflow-wrap:anywhere; }
+.ai-rich-answer pre { white-space:pre; overflow:auto; padding:12px; background:var(--paper); border:1px solid var(--line); border-radius:8px; max-width:100%; }
+.ai-rich-answer code { font-family:monospace; }
+.ai-rich-answer h4 { margin:12px 0 5px; }
+.ai-rich-answer .katex-display { overflow:auto; padding:5px 0; }
+.ai-list-line { padding-left:12px; }
 .ai-message-user { align-self: flex-end; background: var(--mint); }
 .ai-message-assistant { align-self: flex-start; background: var(--paper); border: 1px solid var(--line); }
 .ai-message small, .ai-source-note { color: var(--muted); }

@@ -55,12 +55,16 @@ export function locationLinks(node) {
     ${aBtn('课次反馈','#topics/'+encode(location.lessonId),'text')}</div>`).join('');
 }
 
-export function reportCard(section,report,review=false) {
+export function reportCard(section,report,review=false,progress) {
   const wrong=report.evidence.find(item=>!item.correct);
+  const reviewed=!!progress?.reviewed;
   return card(report.node.title,`<div class="row">${statusBadge(report.status)}
     ${review?badge(report.priority===1?'优先复习':report.priority===2?'建议诊断':'补充作答证据'):''}
     <small>最近 ${h(report.recentAnswers)} 次作答 · ${h(report.recentWrong)} 次错误</small></div>
     <p>${h(report.recommendation)}</p>${review?'<b>推荐回看</b>'+locationLinks(report.node)+
     (wrong?`<article class="study-evidence"><b>建议订正例题</b><p>${h(wrong.question)}</p><small>${h(wrong.rationale)}</small></article>`:'<p class="muted">可先生成一道诊断练习。</p>'):''}
-    ${topicActions(section,report)}`);
+    ${topicActions(section,report)}
+    ${review?`<div class="actions">${reviewed?badge(progress.next_review&&String(progress.next_review).slice(0,10)<=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short'}).format(new Date())?'到期复测':'已完成','mint'):badge('待复习','amber')}
+      ${progress?.next_review?`<small>下次复测 ${h(String(progress.next_review).slice(0,10))}</small>`:''}
+      ${btn(reviewed?'重新复习':'标记复习完成','secondary','button',`data-review-progress="${h(report.node.id)}" data-done="${!reviewed}"`)}</div>`:''}`);
 }

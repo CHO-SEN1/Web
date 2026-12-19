@@ -11,8 +11,8 @@ export async function aiLearningView(sectionId, subroute, refresh, exerciseId) {
   if (sectionId) {
     const section = sectionId === 'general' ? null : await api('/ai/sections/' + encodeURIComponent(sectionId));
     if (section && subroute === 'flip') return flipView(section,exerciseId,refresh);
-    if (section && subroute === 'analysis') return studyView(section);
-    if (section && subroute === 'review') return studyView(section,true);
+    if (section && subroute === 'analysis') return studyView(section,false,refresh);
+    if (section && subroute === 'review') return studyView(section,true,refresh);
     if (section && subroute === 'graph') return graphView(section,exerciseId,refresh);
     if (section && subroute === 'test') return selfTestView(section,exerciseId,refresh);
     return chatView(section, subroute, refresh);
