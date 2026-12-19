@@ -1,10 +1,10 @@
 export const root = document.querySelector('#app');
 export const dialog = document.querySelector('#dialog');
-export const session = { user: null, profile: null, csrf: '', demo: false };
+export const session = { user: null, profile: null, csrf: '', demo: false, communityUnread: { count: 0, messages: 0 } };
 
 const entities = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'};
 export const h = value => String(value ?? '').replace(/[&<>"']/g, c => entities[c]);
-const glyphs = {home:'⌂',calendar:'▦',course:'▤',flag:'⚑',chat:'◫',people:'♙',import:'⇧',settings:'⚙',bell:'♧',check:'✓',arrow:'›',clock:'◷',class:'▣',file:'≡',logout:'↪',help:'?',list:'☷',menu:'☰',pin:'⌖',spark:'✧',close:'×',search:'⌕',add:'+',play:'▶',back:'‹'};
+const glyphs = {home:'⌂',calendar:'▦',course:'▤',flag:'⚑',chat:'◫',people:'♙',import:'⇧',settings:'⚙',bell:'♧',check:'✓',arrow:'›',clock:'◷',class:'▣',file:'≡',logout:'↪',help:'?',list:'☷',menu:'☰',pin:'⌖',spark:'✧',close:'×',search:'⌕',add:'+',play:'▶',back:'‹',community:'◎',heart:'♡',heartOn:'♥',star:'☆',starOn:'★',reply:'↩',mail:'✉',image:'▧',send:'➤',trash:'⌫'};
 export const icon = (name, size = '') => `<span class="icon ${size}" aria-hidden="true">${glyphs[name] || '·'}</span>`;
 export const brand = (url = '#home') => `<a class="brand" href="${url}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span><b>CampusFlow</b><small>知序校园</small></span></a>`;
 export const role = value => ({student:'学生',teacher:'教师',admin:'管理员'})[value] || '';
@@ -45,6 +45,12 @@ export async function api(path,{body,method,...options} = {}) {
 }
 export async function refreshSession() { Object.assign(session,await api('/session')); return session; }
 export const post = (path,body={}) => api(path,{body});
+export async function refreshCommunityUnread() {
+  if (!session.user) { session.communityUnread = { count: 0, messages: 0 }; return session.communityUnread; }
+  try { session.communityUnread = await api('/community/unread'); }
+  catch (err) { session.communityUnread = session.communityUnread || { count: 0, messages: 0 }; }
+  return session.communityUnread;
+}
 
 let timer;
 export function toast(text,kind='success') {

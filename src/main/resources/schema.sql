@@ -258,3 +258,114 @@ CREATE TABLE IF NOT EXISTS import_alerts (
  updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(actor) REFERENCES users(id)
 );
+
+-- 校园社区：每个校内账号拥有独立于教务档案的社区身份。
+CREATE TABLE IF NOT EXISTS community_profiles (
+ user_id VARCHAR(36) PRIMARY KEY,
+ nickname VARCHAR(24) NOT NULL,
+ avatar_file_id VARCHAR(36),
+ gender VARCHAR(12) NOT NULL DEFAULT '',
+ bio VARCHAR(240) NOT NULL DEFAULT '',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_posts (
+ id VARCHAR(36) PRIMARY KEY,
+ user_id VARCHAR(36) NOT NULL,
+ body VARCHAR(2000) NOT NULL DEFAULT '',
+ state VARCHAR(12) NOT NULL DEFAULT 'published',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ removed_by VARCHAR(36),
+ removed_at TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id),
+ FOREIGN KEY(removed_by) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_post_images (
+ id VARCHAR(36) PRIMARY KEY,
+ post_id VARCHAR(36) NOT NULL,
+ sort_order INT NOT NULL DEFAULT 0,
+ width INT NOT NULL DEFAULT 0,
+ height INT NOT NULL DEFAULT 0,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(post_id) REFERENCES community_posts(id)
+);
+CREATE TABLE IF NOT EXISTS community_comments (
+ id VARCHAR(36) PRIMARY KEY,
+ post_id VARCHAR(36) NOT NULL,
+ user_id VARCHAR(36) NOT NULL,
+ parent_id VARCHAR(36),
+ reply_to_user VARCHAR(36),
+ body VARCHAR(1000) NOT NULL,
+ state VARCHAR(12) NOT NULL DEFAULT 'published',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ removed_by VARCHAR(36),
+ removed_at TIMESTAMP,
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(user_id) REFERENCES users(id),
+ FOREIGN KEY(removed_by) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_likes (
+ post_id VARCHAR(36) NOT NULL,
+ user_id VARCHAR(36) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(post_id,user_id),
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_favorites (
+ post_id VARCHAR(36) NOT NULL,
+ user_id VARCHAR(36) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(post_id,user_id),
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_follows (
+ follower_id VARCHAR(36) NOT NULL,
+ followee_id VARCHAR(36) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(follower_id,followee_id),
+ FOREIGN KEY(follower_id) REFERENCES users(id),
+ FOREIGN KEY(followee_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_messages (
+ id VARCHAR(36) PRIMARY KEY,
+ sender_id VARCHAR(36) NOT NULL,
+ recipient_id VARCHAR(36) NOT NULL,
+ body VARCHAR(1000) NOT NULL,
+ sent BIGINT NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ read_at TIMESTAMP,
+ FOREIGN KEY(sender_id) REFERENCES users(id),
+ FOREIGN KEY(recipient_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_notifications (
+ id VARCHAR(36) PRIMARY KEY,
+ user_id VARCHAR(36) NOT NULL,
+ actor_id VARCHAR(36) NOT NULL,
+ kind VARCHAR(16) NOT NULL,
+ post_id VARCHAR(36),
+ comment_id VARCHAR(36),
+ message_id VARCHAR(36),
+ seen BOOLEAN NOT NULL DEFAULT FALSE,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_reports (
+ id VARCHAR(36) PRIMARY KEY,
+ reporter_id VARCHAR(36) NOT NULL,
+ target_type VARCHAR(12) NOT NULL,
+ target_id VARCHAR(36) NOT NULL,
+ post_id VARCHAR(36),
+ reason VARCHAR(24) NOT NULL,
+ detail VARCHAR(500) NOT NULL DEFAULT '',
+ state VARCHAR(12) NOT NULL DEFAULT 'pending',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ resolved_by VARCHAR(36),
+ resolved_at TIMESTAMP,
+ resolution VARCHAR(200) NOT NULL DEFAULT '',
+ FOREIGN KEY(reporter_id) REFERENCES users(id),
+ FOREIGN KEY(resolved_by) REFERENCES users(id)
+);
