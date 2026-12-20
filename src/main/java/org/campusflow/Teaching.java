@@ -186,6 +186,151 @@ class Teaching {
         return Map.of("ok",true);
     }
 
+    /**
+     * 教师端教学运行概览
+     * 汇总教学班学生、课次、作业、考勤、课堂反馈和知识点反馈。
+     */
+    @GetMapping("/sections/{id}/teaching-summary")
+    Map<String,Object> teachingSummary(
+            HttpServletRequest req,
+            @PathVariable String id) {
+
+        // 仅允许任课教师访问自己的教学班
+        var teacher = access.role(req, "teacher");
+        access.section(teacher, id, false);
+
+        Map<String,Object> summary = new LinkedHashMap<>();
+
+        // 1. 教学班学生人数
+        summary.put("students",
+                db.count(
+                        "SELECT COUNT(*) FROM enrollments WHERE section_id=?",
+                        id
+                )
+        );
+
+        // 2. 作业总数
+        summary.put("assignments",
+                db.count(
+                        "SELECT COUNT(*) FROM assignments WHERE section_id=?",
+                        id
+                )
+        );
+
+        // 3. 已提交作业数量（包含已批改）
+        summary.put("submitted",
+                db.count("""
+                SELECT COUNT(*)
+                FROM submissions su
+                JOIN assignments a ON a.id=su.assignment_id
+                WHERE a.section_id=?
+                  AND su.state IN ('submitted','graded')
+                """, id)
+        );
+
+        // 4. 待处理作业数量
+        // 包括尚未提交、草稿和已退回待订正的作业
+        summary.put("pending",
+                db.count("""
+                SELECT COUNT(*)
+                FROM enrollments e
+                JOIN assignments a ON a.section_id=e.section_id
+                LEFT JOIN submissions su
+                    ON su.assignment_id=a.id
+                    AND su.student_id=e.student_id
+                WHERE e.section_id=?
+                  AND (su.state IS NULL
+                       OR su.state IN ('draft','returned'))
+                """, id)
+        );
+
+        // 5. 已批改作业数量
+        summary.put("graded",
+                db.count("""
+                SELECT COUNT(*)
+                FROM submissions su
+                JOIN assignments a ON a.id=su.assignment_id
+                WHERE a.section_id=?
+                  AND su.state='graded'
+                """, id)
+        );
+
+        // 6. 考勤情况统计
+        summary.put("attendance",
+                db.list("""
+                SELECT a.state, COUNT(*) AS total
+                FROM attendance a
+                JOIN lessons l ON l.id=a.lesson_id
+                WHERE l.section_id=?
+                GROUP BY a.state
+                ORDER BY a.state
+                """, id)
+        );
+
+        // 7. 知识点掌握情况
+        summary.put("topics",
+                db.list("""
+                SELECT v.rating, COUNT(*) AS total
+                FROM topic_votes v
+                JOIN lesson_topics t ON t.id=v.topic_id
+                JOIN lessons l ON l.id=t.lesson_id
+                WHERE l.section_id=?
+                GROUP BY v.rating
+                ORDER BY v.rating
+                """, id)
+        );
+
+        // 8. 最近发布的作业及提交、批改情况
+        summary.put("recentAssignments",
+                db.list("""
+                SELECT
+                    a.id,
+                    a.title,
+                    a.deadline,
+                    a.max_score,
+                    (
+                        SELECT COUNT(*)
+                        FROM submissions su
+                        WHERE su.assignment_id=a.id
+                          AND su.state IN ('submitted','graded')
+                    ) AS submitted,
+                    (
+                        SELECT COUNT(*)
+                        FROM submissions su
+                        WHERE su.assignment_id=a.id
+                          AND su.state='graded'
+                    ) AS graded
+                FROM assignments a
+                WHERE a.section_id=?
+                ORDER BY a.deadline DESC
+                LIMIT 8
+                """, id)
+        );
+
+        // 9. 课堂反馈数量
+        summary.put("feedbackCount",
+                db.count("""
+                SELECT COUNT(*)
+                FROM feedback f
+                JOIN lessons l ON l.id=f.lesson_id
+                WHERE l.section_id=?
+                """, id)
+        );
+
+        // 10. 尚未回复的问题数量
+        summary.put("unansweredQuestions",
+                db.count("""
+                SELECT COUNT(*)
+                FROM questions
+                WHERE section_id=?
+                  AND answer=''
+                """, id)
+        );
+
+        // 返回统计结果
+        return summary;
+    }
+
     @PostMapping("/sections/{id}/resources")
     @Transactional
     Map<String,Object> addResource(HttpServletRequest req,@PathVariable String id,@RequestParam Map<String,String> values,

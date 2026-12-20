@@ -39,7 +39,7 @@ class Live {
         String deck = chooseDeck(section, input);
         String id = Db.id();
         db.exec("INSERT INTO lessons(id,section_id,title,held_on,agenda,deck_id) VALUES(?,?,?,?,?,?)",
-            id, section, required(input,"title",140), date(input,"date"),text(input,"agenda",3000),deck);
+                id, section, required(input,"title",140), date(input,"date"),text(input,"agenda",3000),deck);
         db.exec("UPDATE review_items SET target_lesson=? WHERE section_id=? AND target_lesson IS NULL AND resolved=FALSE", id, section);
         db.exec("""
             UPDATE topic_reviews SET target_lesson=? WHERE target_lesson IS NULL AND resolved=FALSE
@@ -57,7 +57,7 @@ class Live {
             throw bad("开课后的课件需保留原版本，以便回看页面反馈");
         }
         db.exec("UPDATE lessons SET title=?,held_on=?,agenda=?,progress=?,deck_id=? WHERE id=?",
-            required(input,"title",140), date(input,"date"),text(input,"agenda",3000),text(input,"progress",3000),deck,id);
+                required(input,"title",140), date(input,"date"),text(input,"agenda",3000),text(input,"progress",3000),deck,id);
         return Map.of("id",id);
     }
 
@@ -91,6 +91,9 @@ class Live {
                 Attendance.absent(db, id, section);
             }
             int updated=db.exec("UPDATE lessons SET state='ended',attendance_until=0,revision=revision+1 WHERE id=? AND state='live'", id);
+            if (updated > 0) {
+                db.exec("UPDATE lesson_stages SET state='completed',end_time=CURRENT_TIMESTAMP WHERE lesson_id=? AND state='active'",id);
+            }
             if(updated>0 && db.count("SELECT COUNT(*) FROM lesson_topics WHERE lesson_id=?",id)>0) {
                 db.notifySection(section,"课后反馈 · "+lesson.get("title"),"#topics/"+id);
             }
@@ -116,6 +119,13 @@ class Live {
         if ("planned".equals(lesson.get("state")) && user.is("student")) throw bad("老师尚未开始课堂");
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("lesson", lesson);
+        response.put("stages", db.list("""
+            SELECT id,title,description,objective,duration_minutes,stage_order,state,
+                   start_time,end_time,
+                   CASE WHEN start_time IS NULL THEN 0
+                        ELSE TIMESTAMPDIFF(SECOND,start_time,COALESCE(end_time,CURRENT_TIMESTAMP)) END AS elapsed_seconds
+            FROM lesson_stages WHERE lesson_id=? ORDER BY stage_order,id
+            """, id));
         if (projector) return response;
         if (user.is("teacher")) {
             response.put("counts", db.list("SELECT page_no,COUNT(*) AS total FROM feedback WHERE lesson_id=? GROUP BY page_no ORDER BY page_no",id));
@@ -180,8 +190,8 @@ class Live {
         int page = integer(input,"page",1,pageCount(lesson));
         String selected = text(input,"target",36);
         var target = selected.isEmpty()
-            ? db.one("SELECT id FROM lessons WHERE section_id=? AND state='planned' AND id<>? ORDER BY held_on LIMIT 1",section,id)
-            : exists(db.one("SELECT id FROM lessons WHERE id=? AND section_id=? AND state='planned' AND id<>?",selected,section,id));
+                ? db.one("SELECT id FROM lessons WHERE section_id=? AND state='planned' AND id<>? ORDER BY held_on LIMIT 1",section,id)
+                : exists(db.one("SELECT id FROM lessons WHERE id=? AND section_id=? AND state='planned' AND id<>?",selected,section,id));
         db.exec("""
             INSERT INTO review_items(id,section_id,source_lesson,page_no,target_lesson) VALUES(?,?,?,?,?)
             ON DUPLICATE KEY UPDATE target_lesson=VALUES(target_lesson),resolved=FALSE
@@ -194,6 +204,74 @@ class Live {
         var item = exists(db.one("SELECT section_id FROM review_items WHERE id=?",id));
         access.section(access.actor(req),string(item,"section_id"),true);
         db.exec("UPDATE review_items SET resolved=TRUE WHERE id=?",id);
+        return Map.of("ok",true);
+    }
+
+    /** 创建本节课的教学环节。教师可在课前备课时创建，也可在课堂中补充。 */
+    @PostMapping("/live/{id}/stages")
+    @Transactional
+    Map<String,Object> createStage(HttpServletRequest req, @PathVariable String id,
+                                   @RequestBody Map<String,Object> input) {
+        var lesson = access.lesson(access.actor(req),id,true);
+        if ("ended".equals(lesson.get("state"))) throw bad("课堂已结束，不能新增教学环节");
+        int count = db.count("SELECT COUNT(*) FROM lesson_stages WHERE lesson_id=?",id);
+        if (count >= 20) throw bad("每节课最多设置 20 个教学环节");
+        String title = required(input,"title",140);
+        String description = text(input,"description",1200);
+        String objective = text(input,"objective",1000);
+        int duration = integer(input,"duration",1,180);
+        int order = integer(input,"order",1,20);
+        if (db.count("SELECT COUNT(*) FROM lesson_stages WHERE lesson_id=? AND stage_order=?",id,order)>0)
+            throw bad("该环节顺序已存在，请调整顺序");
+        String stageId = Db.id();
+        db.exec("""
+            INSERT INTO lesson_stages(id,lesson_id,title,description,objective,duration_minutes,stage_order)
+            VALUES(?,?,?,?,?,?,?)
+            """,stageId,id,title,description,objective,duration,order);
+        return Map.of("id",stageId);
+    }
+
+    /** 修改尚未开始的教学环节内容。已开始的环节保留过程记录，不允许覆盖。 */
+    @PutMapping("/live/{id}/stages/{stageId}")
+    @Transactional
+    Map<String,Object> editStage(HttpServletRequest req, @PathVariable String id,
+                                 @PathVariable String stageId,
+                                 @RequestBody Map<String,Object> input) {
+        access.lesson(access.actor(req),id,true);
+        var stage = exists(db.one("SELECT state FROM lesson_stages WHERE id=? AND lesson_id=?",stageId,id));
+        if (!"pending".equals(stage.get("state"))) throw bad("已经开始或完成的环节不能修改，请保留原始教学记录");
+        String title = required(input,"title",140);
+        String description = text(input,"description",1200);
+        String objective = text(input,"objective",1000);
+        int duration = integer(input,"duration",1,180);
+        int order = integer(input,"order",1,20);
+        if (db.count("SELECT COUNT(*) FROM lesson_stages WHERE lesson_id=? AND stage_order=? AND id<>?",id,order,stageId)>0)
+            throw bad("该环节顺序已存在，请调整顺序");
+        db.exec("UPDATE lesson_stages SET title=?,description=?,objective=?,duration_minutes=?,stage_order=? WHERE id=? AND lesson_id=?",
+                title,description,objective,duration,order,stageId,id);
+        return Map.of("ok",true);
+    }
+
+    /** 开始或完成教学环节；同一节课同一时间只允许一个进行中的环节。 */
+    @PostMapping("/live/{id}/stages/{stageId}/status")
+    @Transactional
+    Map<String,Object> stageStatus(HttpServletRequest req, @PathVariable String id,
+                                   @PathVariable String stageId,
+                                   @RequestBody Map<String,Object> input) {
+        access.lesson(access.actor(req),id,true);
+        var lesson = exists(db.one("SELECT state FROM lessons WHERE id=? FOR UPDATE",id));
+        if (!"live".equals(lesson.get("state"))) throw bad("请先开始课堂，再操作教学环节");
+        var stage = exists(db.one("SELECT state FROM lesson_stages WHERE id=? AND lesson_id=? FOR UPDATE",stageId,id));
+        String action = option(input,"action","start","complete");
+        if ("start".equals(action)) {
+            if (!"pending".equals(stage.get("state"))) throw bad("该环节不是待开始状态");
+            if (db.count("SELECT COUNT(*) FROM lesson_stages WHERE lesson_id=? AND state='active' AND id<>?",id,stageId)>0)
+                throw bad("请先完成当前正在进行的教学环节");
+            db.exec("UPDATE lesson_stages SET state='active',start_time=COALESCE(start_time,CURRENT_TIMESTAMP),end_time=NULL WHERE id=? AND lesson_id=?",stageId,id);
+        } else {
+            if (!"active".equals(stage.get("state"))) throw bad("只有正在进行的环节才能标记完成");
+            db.exec("UPDATE lesson_stages SET state='completed',end_time=CURRENT_TIMESTAMP WHERE id=? AND lesson_id=?",stageId,id);
+        }
         return Map.of("ok",true);
     }
 
