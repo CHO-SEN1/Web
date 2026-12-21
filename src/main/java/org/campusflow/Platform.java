@@ -13,20 +13,19 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/platform")
 class Platform {
-    private static final String MARKER = "platformCredential";
     private static final String ACCOUNT = "platform";
     private final Db db;
     private final Auth auth;
-    private final Remember remember;
+    private final LoginSessions sessions;
     private final SchoolDirectory directory;
     private final String initialPassword;
     private final boolean demo;
 
-    Platform(Db db,Auth auth,Remember remember,SchoolDirectory directory,
+    Platform(Db db,Auth auth,LoginSessions sessions,SchoolDirectory directory,
             @Value("${campusflow.platform-password:}") String initialPassword,@Value("${campusflow.demo}") boolean demo) {
         this.db=db;
         this.auth=auth;
-        this.remember=remember;
+        this.sessions=sessions;
         this.directory=directory;
         this.initialPassword=initialPassword;
         this.demo=demo;
@@ -42,11 +41,6 @@ class Platform {
         db.exec("INSERT INTO platform_operator(id,username,password) VALUES(?,?,?)",ACCOUNT,"platform-admin",Auth.password(password));
     }
 
-    static boolean hasSession(HttpServletRequest request) {
-        var session = request.getSession(false);
-        return session != null && session.getAttribute(MARKER) instanceof String;
-    }
-
     @PostMapping("/login")
     Map<String,Object> login(HttpServletRequest request,HttpServletResponse response,@RequestBody Map<String,Object> input) {
         Schools.within(Schools.BASE,() -> { auth.charge("platform:"+request.getRemoteAddr(),12,300); return null; });
@@ -56,10 +50,23 @@ class Platform {
         if (!matches || row == null || !username.equals(row.get("username"))) {
             throw new Problem(HttpStatus.UNAUTHORIZED,"平台管理员账号或密码有误");
         }
-        remember.clear(request,response);
-        request.getSession().invalidate();
-        request.getSession().setAttribute(MARKER,row.get("password"));
-        return Map.of("platform",true,"user",Map.of(),"csrf",ApiSecurity.token(request));
+        var identity = new LoginSessions.Identity(LoginSessions.Account.platform(),string(row,"password"),0);
+        return start(request,response,identity,null);
+    }
+
+    @PostMapping("/login/confirm")
+    Map<String,Object> confirmLogin(HttpServletRequest request,HttpServletResponse response,@RequestBody Map<String,Object> input) {
+        var pending = sessions.confirm(request,required(input,"confirmation",36),true);
+        return start(request,response,pending.identity(),pending);
+    }
+
+    private Map<String,Object> start(HttpServletRequest request,HttpServletResponse response,LoginSessions.Identity identity,
+            LoginSessions.Confirmation pending) {
+        sessions.start(request,response,identity,false,pending,() -> {
+            var row = operator();
+            return row != null && identity.stamp().equals(row.get("password"));
+        });
+        return Map.of("platform",true,"user",Map.of(),"csrf",ApiSecurity.token(request),"sessionReplaced",false);
     }
 
     @PostMapping("/logout")
@@ -110,15 +117,15 @@ class Platform {
         int updated = Schools.within(Schools.BASE,() -> db.exec("UPDATE platform_operator SET password=? WHERE id=? AND password=?",
             next,ACCOUNT,operator.get("password")));
         if (updated != 1) throw bad("管理员密码已变更，请重新登录");
-        request.changeSessionId();
-        request.getSession().setAttribute(MARKER,next);
+        sessions.changePassword(request,next);
         return Map.of("ok",true);
     }
 
-    private Map<String,Object> require(HttpServletRequest request) {
-        var row = hasSession(request) ? operator() : null;
-        if (row == null || !row.get("password").equals(request.getSession(false).getAttribute(MARKER))) {
-            throw new Problem(HttpStatus.UNAUTHORIZED,"请使用平台管理员账号登录");
+    Map<String,Object> require(HttpServletRequest request) {
+        var binding = sessions.bound(request);
+        var row = binding != null && binding.account.isPlatform() && sessions.isCurrent(binding) ? operator() : null;
+        if (row == null || !row.get("password").equals(binding.stamp) || !sessions.isCurrent(binding)) {
+            throw sessions.unauthorized(request,"请使用平台管理员账号登录");
         }
         return row;
     }

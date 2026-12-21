@@ -1,5 +1,7 @@
 import {root,dialog,session,api,post,h,brand,field,select,checkbox,btn,aBtn,empty,title,card,table,badge,onForm,onClick,modal,formData,toast,go} from './ui.js';
 
+import {mountChat} from './chat.js';
+
 let rememberedSchool='', rememberedRole='', rememberedNumber='', rememberedName='', rememberedAdmin='';
 const passwordField=(label,key='password',current=false)=>field(label,key,'password','',{
   extra:current?'maxlength="128" autocomplete="current-password"':'minlength="8" maxlength="128" autocomplete="new-password"'
@@ -35,6 +37,24 @@ function attachCode(form,path,validatedFields,onResult) {
       output.textContent=error.message;
     }
   });
+}
+
+async function signIn(form,path,complete) {
+  try {
+    complete(await post(path,formData(form)));
+  } catch(error) {
+    if(error.code!=='LOGIN_IN_USE')throw error;
+    let confirmation=error.confirmation;
+    form.elements.password.value='';
+    modal('账号已在其他设备登录','<p>继续登录会退出原设备。取消后，原设备可以继续使用。</p>',async()=>{
+      try {
+        complete(await post(path+'/confirm',{confirmation}));
+      } catch(retry) {
+        if(retry.code==='LOGIN_IN_USE')confirmation=retry.confirmation;
+        throw retry;
+      }
+    },'退出原设备并登录');
+  }
 }
 
 export function loginScreen(reset,admin,route,emailReset=false) {
@@ -114,8 +134,10 @@ export function loginScreen(reset,admin,route,emailReset=false) {
       go('login');
       return;
     }
-    Object.assign(session,await post('/auth/login',values));
-    go('home');route();
+    await signIn(form,'/auth/login',result=>{
+      Object.assign(session,result);
+      go('home');route();
+    });
   });
 }
 
@@ -162,10 +184,10 @@ function platformLogin(route) {
     `<form id="platform-form" class="form">${field('平台管理员账号','username','text','',{extra:'maxlength="80" autocomplete="username"'})}
       ${passwordField('密码','password',true)}${errorLine}${btn('登录平台后台','primary','submit')}</form>`,
     routeLink(campusLogin(false),'师生登录')+routeLink(campusLogin(true),'学校管理员'));
-  onForm(root.querySelector('#platform-form'),async form=>{
-    Object.assign(session,await post('/platform/login',formData(form)),{user:null});
+  onForm(root.querySelector('#platform-form'),form=>signIn(form,'/platform/login',result=>{
+    Object.assign(session,result,{user:null});
     route();
-  });
+  }));
 }
 
 export async function platformScreen(route,valid) {
@@ -191,7 +213,7 @@ export async function platformScreen(route,valid) {
   root.innerHTML=`<div class="platform-shell"><header class="topbar platform-topbar">${brand('/platform')}
     <div class="actions">${btn('修改平台密码','text','button','data-platform-password')}${btn('退出登录','secondary','button','data-platform-logout')}</div></header>
     <main class="content" id="main" tabindex="-1">${title('学校管理','开通学校的数据空间，并分配学校管理员。',btn('添加学校','primary','button','data-add-school'))}
-    ${card('学校名录',tableHtml||empty('暂无学校'))}</main></div>`;
+    ${card('学校名录',tableHtml||empty('暂无学校'))}<div data-platform-chat></div></main></div>`;
   onClick(root.querySelector('[data-platform-logout]'),async()=>{
     Object.assign(session,await post('/platform/logout'));route();
   });
@@ -231,4 +253,5 @@ export async function platformScreen(route,valid) {
         toast('学校已'+label);route();
       },'确认'+label);
   }));
+  return mountChat(root.querySelector('[data-platform-chat]'),{platform:true});
 }

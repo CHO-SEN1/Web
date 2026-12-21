@@ -28,7 +28,13 @@ if (-not $runtime) { throw '需要 JDK 17 或更新版本。可以用 CAMPUSFLOW
 
 $jar = Join-Path $PSScriptRoot 'target\campusflow-1.0.0.jar'
 if ($Build -or -not (Test-Path -LiteralPath $jar -PathType Leaf)) {
-    $env:JAVA_HOME = Split-Path -Parent (Split-Path -Parent $runtime)
+    $javaHomeCandidate = Split-Path -Parent (Split-Path -Parent $runtime)
+    if (Test-Path -LiteralPath (Join-Path $javaHomeCandidate 'bin\javac.exe') -PathType Leaf) {
+        $env:JAVA_HOME = $javaHomeCandidate
+    } else {
+        # runtime 可能来自 PATH 中的 javapath 软链接，此时不能把它当成 JAVA_HOME；让 Maven 自己从 PATH 查找 JDK。
+        Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
+    }
     & mvn --batch-mode --no-transfer-progress package
     if ($LASTEXITCODE -ne 0) { throw 'Maven 构建失败。' }
 }

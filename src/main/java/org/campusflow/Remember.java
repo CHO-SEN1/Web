@@ -24,22 +24,35 @@ final class Remember {
         this.secure = secure;
     }
 
-    void issue(HttpServletRequest request, HttpServletResponse response, String user) {
-        clear(request,response);
+    String issue(HttpServletResponse response, String user) {
         byte[] bytes=new byte[32];
         new SecureRandom().nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         db.exec("DELETE FROM remember_tokens WHERE expires<?",System.currentTimeMillis());
-        db.exec("INSERT INTO remember_tokens(digest,user_id,expires) VALUES(?,?,?)",digest(token),user,System.currentTimeMillis()+DURATION.toMillis());
+        String digest = digest(token);
+        db.exec("INSERT INTO remember_tokens(digest,user_id,expires) VALUES(?,?,?)",digest,user,System.currentTimeMillis()+DURATION.toMillis());
         var school=Schools.current();
         cookie(response,school.id() + "." + Schools.epoch(school) + "." + token,DURATION);
+        return digest;
     }
 
-    String restore(HttpServletRequest request) {
+    record Proof(String user, String digest) {}
+
+    Proof restore(HttpServletRequest request) {
         var login=token(request);
         if(login==null || !login.school().equals(Schools.current())) return null;
-        var row=db.one("SELECT user_id FROM remember_tokens WHERE digest=? AND expires>?",digest(login.value()),System.currentTimeMillis());
-        return row==null?null:Inputs.string(row,"user_id");
+        String digest = digest(login.value());
+        var row=db.one("SELECT user_id FROM remember_tokens WHERE digest=? AND expires>?",digest,System.currentTimeMillis());
+        return row==null?null:new Proof(Inputs.string(row,"user_id"),digest);
+    }
+
+    boolean valid(Proof proof) {
+        return db.one("SELECT digest FROM remember_tokens WHERE digest=? AND user_id=? AND expires>?",
+            proof.digest(),proof.user(),System.currentTimeMillis()) != null;
+    }
+
+    void retain(Proof proof) {
+        db.exec("DELETE FROM remember_tokens WHERE user_id=? AND digest<>?",proof.user(),proof.digest());
     }
 
     void clear(HttpServletRequest request, HttpServletResponse response) {

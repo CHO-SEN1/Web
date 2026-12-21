@@ -17,44 +17,52 @@ final class Access {
         """;
     private final Db db;
     private final Remember remember;
+    private final LoginSessions sessions;
 
-    Access(Db db, Remember remember) { this.db = db; this.remember = remember; }
+    Access(Db db, Remember remember, LoginSessions sessions) { this.db=db; this.remember=remember; this.sessions=sessions; }
 
     record Actor(String id, String name, String email, String role) {
         boolean is(String expected) { return role.equals(expected); }
     }
 
     Actor optional(HttpServletRequest request) {
-        var session = request.getSession(false);
-        if (Platform.hasSession(request)) return null;
         var school = Schools.current();
         long epoch = Schools.epoch(school);
         if (epoch < 0) return null;
-        Object id = session == null ? null : session.getAttribute("user");
-        if (id != null && (!school.id().equals(session.getAttribute(Schools.SESSION_KEY))
-            || !Long.valueOf(epoch).equals(session.getAttribute(Schools.EPOCH_KEY)))) return null;
-        boolean restoring = id == null;
-        if (restoring) id = remember.restore(request);
-        if (id == null) return null;
-        var row = db.one("""
+        var binding = sessions.bound(request);
+        if (binding != null && (!school.id().equals(binding.account.school()) || epoch != binding.epoch
+                || !sessions.isCurrent(binding))) return null;
+        var proof = binding == null ? remember.restore(request) : null;
+        if (binding == null && proof == null) return null;
+        String id = binding == null ? proof.user() : binding.account.id();
+        var row = eligible(id);
+        if (row == null) return null;
+        String stamp = string(row,"password");
+        if (binding == null) {
+            var identity = new LoginSessions.Identity(LoginSessions.Account.school(id),stamp,epoch);
+            binding = sessions.resume(request,identity,proof,() -> allowed(identity));
+        }
+        if (binding == null || !stamp.equals(binding.stamp) || !sessions.isCurrent(binding)) return null;
+        return new Actor(string(row, "id"), string(row, "name"), string(row, "email"), string(row, "role"));
+    }
+
+    private Map<String,Object> eligible(String id) {
+        return db.one("""
             SELECT id,name,email,role,password FROM users u WHERE id=? AND active=TRUE
             AND (role='admin' OR EXISTS(SELECT 1 FROM people p WHERE p.email=u.email AND p.kind=u.role AND p.archived=FALSE))
             """,id);
-        if (row == null || (!restoring && !java.util.Objects.equals(row.get("password"), session.getAttribute("authStamp")))) return null;
-        if (restoring) {
-            session = request.getSession();
-            request.changeSessionId();
-            session.setAttribute("user", id);
-            session.setAttribute(Schools.SESSION_KEY,school.id());
-            session.setAttribute(Schools.EPOCH_KEY,epoch);
-            session.setAttribute("authStamp", row.get("password"));
-        }
-        return new Actor(string(row, "id"), string(row, "name"), string(row, "email"), string(row, "role"));
+    }
+
+    boolean allowed(LoginSessions.Identity identity) {
+        var school = Schools.current();
+        if (!school.id().equals(identity.account().school()) || Schools.epoch(school) != identity.epoch()) return false;
+        var row = eligible(identity.account().id());
+        return row != null && identity.stamp().equals(row.get("password"));
     }
 
     Actor actor(HttpServletRequest request) {
         Actor user = optional(request);
-        if (user == null) throw new Problem(HttpStatus.UNAUTHORIZED, "请登录");
+        if (user == null) throw sessions.unauthorized(request,"请登录");
         return user;
     }
 
@@ -65,8 +73,10 @@ final class Access {
     }
 
     Map<String, Object> profile(Actor user) {
-        return db.one("SELECT id,name,code,cohort,program FROM people WHERE email=? AND kind=? AND archived=FALSE",
-            user.email(), user.role());
+        return db.one("""
+            SELECT p.id,p.name,p.code,p.cohort,p.program,c.year_label AS grade
+            FROM people p LEFT JOIN cohorts c ON c.name=p.cohort WHERE p.email=? AND p.kind=? AND p.archived=FALSE
+            """,user.email(),user.role());
     }
 
     String person(Actor user) {

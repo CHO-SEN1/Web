@@ -24,6 +24,7 @@ final class Decks {
     }
 
     Path page(String deck, int page) { return root.resolve(deck).resolve(page + ".png"); }
+    Path pageText(String deck, int page) { return root.resolve(deck).resolve(page + ".txt"); }
 
     String filename(MultipartFile file) {
         String original = file.getOriginalFilename();
@@ -55,6 +56,11 @@ final class Decks {
                     var image = renderer.renderImage(i, 1460 / max);
                     ImageIO.write(image, "png", page(id, i + 1).toFile());
                     image.flush();
+                    try {
+                        Files.writeString(pageText(id,i+1),AiMaterialText.pdfPage(pdf,i+1));
+                    } catch (IOException | RuntimeException ex) {
+                        org.slf4j.LoggerFactory.getLogger(Decks.class).warn("课件第 {} 页无法提取文字",i+1);
+                    }
                 }
                 return total;
             }
@@ -85,6 +91,11 @@ final class Decks {
             } finally { graphics.dispose(); }
             ImageIO.write(image, "png", page(id, i + 1).toFile());
             image.flush();
+            try {
+                Files.writeString(pageText(id,i+1),AiMaterialText.pptPage(ppt,i+1));
+            } catch (IOException | RuntimeException ex) {
+                org.slf4j.LoggerFactory.getLogger(Decks.class).warn("课件第 {} 页无法提取文字",i+1);
+            }
         }
         return total;
     }

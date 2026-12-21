@@ -1,21 +1,32 @@
-import {root,dialog,session,refreshSession,api,post,h,icon,brand,role,badge,btn,aBtn,field,area,select,checkbox,title,card,empty,active,clock,labelDate,week,day,moment,shanghai,chars,go,statusBadge,formData,onForm,onClick,modal,toast,error} from './ui.js';
+import {root,dialog,session,sessionReplacedEvent,refreshSession,refreshCommunityUnread,api,post,h,icon,brand,role,badge,btn,aBtn,field,area,select,checkbox,title,card,empty,active,clock,labelDate,week,day,moment,shanghai,chars,go,statusBadge,formData,onForm,onClick,modal,toast,error} from './ui.js';
 import {adminView} from './admin.js';
 import {loginScreen,profileSecurity,platformScreen} from './accounts.js';
 import {courseView} from './course.js';
 import {classroom} from './classroom.js';
 import {learningView} from './learning.js';
+import {mountChat} from './chat.js';
+import {communityView} from './community.js';
+import {aiLearningView} from './ai/index.js';
+import {classroomPracticeView} from './ai/practice.js';
+import {graphView} from './ai/graph.js';
+import {libraryView} from './library.js';
 
 const navigation = {
-  student:[['home','学习工作台','home'],['schedule','我的课表','calendar'],['courses','我的课程','course'],['questions','我的疑问','flag'],['study','我的复习单','check'],['requests','我的申请','list'],['messages','消息中心','bell']],
-  teacher:[['home','教学工作台','home'],['schedule','我的课表','calendar'],['courses','任教课程','course'],['messages','消息中心','bell']],
-  admin:[['home','教务工作台','home'],['admin/users','账号与角色','people'],['admin/people','师生档案','people'],['admin/sections','课程与排课','course'],['admin/import','数据导入','import'],['admin/settings','教务基础资料','settings'],['admin/ops','通知与记录','list']]
+  student:[['home','学习工作台','home'],['schedule','我的课表','calendar'],['courses','我的课程','course'],['questions','我的疑问','flag'],['study','我的复习单','check'],['ai','AI 助学','spark'],['library','图书','course'],['requests','我的申请','list'],['community','社区','community'],['messages','消息中心','bell']],
+  teacher:[['home','教学工作台','home'],['schedule','我的课表','calendar'],['courses','任教课程','course'],['community','社区','community'],['messages','消息中心','bell']],
+  admin:[['home','教务工作台','home'],['community','社区','community'],['admin/users','账号与角色','people'],['admin/people','师生档案','people'],['admin/sections','课程与排课','course'],['admin/import','数据导入','import'],['admin/settings','教务基础资料','settings'],['admin/ops','通知与记录','list']]
 };
 let generation=0, cleanup=()=>{};
 const roleName=()=>role(session.user?.role);
 const homeLabel=()=>navigation[session.user.role][0][1];
 const currentPath=()=>location.hash.slice(1).replace(/^\/+|\/+$/g,'')||'home';
-const knownHash = /^(home|schedule|courses|course|assignment|attendance|grades|admin|questions|requests|messages|notice|profile|class|projector|topics|study)(\/|$)/;
-const tabsHighlight=(path)=>path.startsWith('course/')||path.startsWith('assignment/')||path.startsWith('grades/')||path.startsWith('attendance/')?'courses':path;
+const knownHash = /^(home|schedule|courses|course|assignment|attendance|grades|admin|questions|requests|messages|notice|profile|class|projector|topics|study|community|library|ai|ai-class|ai-staff)(\/|$)/;
+const tabsHighlight=path=>{
+  const page=path.split('/')[0];
+  if(['course','assignment','grades','attendance','ai-staff'].includes(page))return 'courses';
+  if(page==='ai-class')return 'ai';
+  return ['community','library','ai'].includes(page)?page:path;
+};
 
 const subtitle = (s) => `${week(s.weekday)} ${clock(s.starts)}–${clock(s.finishes)} · ${s.room}`;
 const userAvatar=(large=false)=>`<span class="avatar ${large?'large':''}">${session.avatar?
@@ -39,11 +50,11 @@ function shell(content,path,caption,noticeCount=0) {
   const items=navigation[session.user.role];
   const crumb=caption||items.find(([id])=>id===curr)?.[1]||'CampusFlow';
   return `<div class="app-shell"><aside id="sidebar" class="sidebar">${brand()}
-   <nav aria-label="主导航">${items.map(([id,label,ico])=>`<a href="#${id}" class="nav-item" ${curr===id?'aria-current="page"':''}>${icon(ico)}${label}</a>`).join('')}</nav>
+   <nav aria-label="主导航">${items.map(([id,label,ico])=>{const count=id==='community'?(session.communityUnread?.count||0):0;return `<a href="#${id}" class="nav-item" ${curr===id?'aria-current="page"':''}>${icon(ico)}<span class="nav-text">${label}</span>${count>0?`<span class="nav-count" aria-label="${count} 条未读">${count>99?'99+':count}</span>`:''}</a>`;}).join('')}</nav>
    <div class="nav-footer"><a class="account-link" href="#profile">${userAvatar()}<span><b>${h(session.user.name)}</b><small>${h(session.schools.find(s=>s.id===session.school)?.name||'')} · ${roleName()}</small></span></a></div></aside>
    <div class="view"><header class="topbar"><div class="crumb">${btn('☰','icon-button mobile-menu','button','data-nav aria-label="打开导航"')}${icon('home')} <span aria-hidden="true">/</span> ${h(crumb)}</div><div class="bar-actions">
    <a href="#messages" class="icon-button" aria-label="消息中心" data-new="${noticeCount>0}">${icon('bell')}</a>
-   <a href="#profile" aria-label="个人中心">${userAvatar()}</a></div></header>
+   <a href="#profile" aria-label="个人主页">${userAvatar()}</a></div></header>
    <main class="content" id="main" tabindex="-1">${content}</main></div></div>`;
 }
 
@@ -178,27 +189,47 @@ async function requests() {
 function profile() {
   const p=session.profile,user=session.user;
   const security=profileSecurity();
-  const identity=card('账号信息',`<div class="row">${userAvatar(true)}<div><h3>${h(user.name)}</h3>
-    <small>${h(p?.code||roleName())}</small></div>${badge(roleName(),'mint')}</div>
-    <div class="actions mt">${btn('修改头像','secondary','button','data-avatar')} ${btn('退出登录','warn','button','data-logout')}</div>`);
-  const archive=card('教务档案',p?`<div class="stack"><p><b>${h(p.name)}</b> · ${h(p.code)}</p><p>${h([p.cohort,p.program].filter(Boolean).join(' · '))}</p></div>`:
-    empty(user.role==='admin'?'学校管理员账号':'请联系管理员关联档案'));
-  return {caption:'个人中心',html:title('个人中心','查看教务档案与账号安全设置。')+`<div class="grid two">${identity}${security.html}${archive}</div>`,
+  const school=session.schools.find(item=>item.id===session.school);
+  const accessLinks=user.role==='admin'?
+    [['教务工作台','#home','home'],['师生档案','#admin/people','people'],['数据导入','#admin/import','import']]:
+    [['我的课表','#schedule','calendar'],[user.role==='teacher'?'任教课程':'我的课程','#courses','course'],
+      ['消息中心','#messages','bell']];
+  const facts=[
+    ['学校',school?.name],['身份',roleName()],
+    [user.role==='teacher'?'教师号':'学号',p?.code],['年级',p?.grade],['行政班',p?.cohort],['专业',p?.program]
+  ].filter(([,value])=>value);
+  const archive=card('教务档案',`<dl class="profile-points">${facts.map(([key,value])=>`<div><dt>${h(key)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>`
+    +(!p&&user.role!=='admin'?'<p class="muted mt">请联系学校管理员关联教务档案。</p>':''));
+  const shortcuts=card('常用入口',`<div class="profile-links">${accessLinks.map(([label,href,marker])=>
+    `<a class="profile-link" href="${href}"><span>${icon(marker)}</span><b>${h(label)}</b>${icon('arrow')}</a>`).join('')}</div>`);
+  const hero=`<section class="profile-cover"><div class="profile-person">${userAvatar(true)}<div><h1>${h(user.name)}</h1>
+    <p class="profile-affiliation">${h([school?.name,roleName(),p?.code].filter(Boolean).join(' · '))}</p></div></div>
+    <div class="actions profile-actions">${btn('更换头像','secondary','button','data-avatar')}
+    ${btn('退出登录','secondary','button','data-logout')}</div></section>`;
+  return {caption:'个人主页',html:`<div class="profile-page">${hero}<div class="profile-grid">
+    ${archive}${security.html}</div><div class="profile-shortcuts">${shortcuts}</div>
+    <div data-chat-host></div></div>`,
     mount:()=>{
       onClick(root.querySelector('[data-logout]'),async()=>{Object.assign(session,await post('/auth/logout'));go('login');route();});
       onClick(root.querySelector('[data-avatar]'),()=>modal('修改头像',field('头像图片','file','file','',{extra:'accept="image/png,image/jpeg,image/gif"'}),
         async(v,form)=>{Object.assign(session,await post('/profile/avatar',new FormData(form)));toast('头像已更新');route();}));
       security.mount(route);
+      return mountChat(root.querySelector('[data-chat-host]'));
     }};
 }
 
-async function route() {
+async function route(options) {
   cleanup();cleanup=()=>{};
   const turn=++generation;
   let path=currentPath();
   if(location.pathname==='/platform'){
-    try{await platformScreen(route,()=>turn===generation);}
-    catch(err){if(turn===generation)root.innerHTML='<main class="initial">'+empty(err.message)+'</main>';}
+    try{
+      const dispose=await platformScreen(route,()=>turn===generation);
+      if(typeof dispose==='function'){
+        if(turn===generation)cleanup=dispose;
+        else dispose();
+      }
+    }catch(err){if(turn===generation)root.innerHTML='<main class="initial">'+empty(err.message)+'</main>';}
     return;
   }
   if(!session.user){loginScreen(path==='reset'||path==='reset-email',location.pathname==='/school-admin',route,path==='reset-email');return;}
@@ -210,28 +241,37 @@ async function route() {
     catch(err){if(turn===generation)root.innerHTML=shell(empty(err.message,'',aBtn('返回课程','#courses')),path,'课堂');}
     return;
   }
+  const unread=refreshCommunityUnread();
   root.innerHTML=shell('<div class="loading"><span class="loader"></span> 正在加载</div>',path);
   try{
     let view;
     switch(page){
       case 'home':view=await dashboard();break;
       case 'courses':view=await courses();break;
+      case 'library':view=await libraryView(id,sub,route);break;
       case 'schedule':view=await schedule();break;
       case 'messages':view=await messages();break;
       case 'notice':view=await notice(id);break;
       case 'questions':view=await questions();break;
       case 'topics':case 'study':view=await learningView(page,id,route);break;
+      case 'ai':view=await aiLearningView(id,sub,route,path.split('/')[3]);break;
+      case 'ai-class':view=await classroomPracticeView(id,route);break;
+      case 'ai-staff':view=await graphView({id},null,route,true);break;
       case 'requests':view=await requests();break;
       case 'profile':view=profile();break;
+      case 'community':view=await communityView(path,route);break;
       case 'admin':view=await adminView(id,route);break;
       default:view=await courseView(page,id,sub,path.split('/')[3],route);
     }
+    await unread;
     if(turn!==generation)return;
     root.innerHTML=shell(view.html,path,view.caption,view.notices);
     root.querySelector('[data-nav]').onclick=()=>root.querySelector('#sidebar').classList.toggle('open');
-    view.mount?.();
-    window.scrollTo(0,0);
+    const dispose=view.mount?.();
+    if(typeof dispose==='function')cleanup=dispose;
+    window.scrollTo(0,typeof options?.keepScroll==='number'?options.keepScroll:0);
   }catch(err){
+    await unread;
     if(turn!==generation)return;
     if(err.status===401){await refreshSession();if(!session.user){go('login');loginScreen(false,location.pathname==='/school-admin',route);return;}}
     root.innerHTML=shell(empty(err.message,'',aBtn('返回工作台','#home')),path,'CampusFlow');
@@ -243,4 +283,32 @@ document.querySelector('.skip').addEventListener('click', event => {
   document.querySelector('#main')?.focus();
 });
 window.addEventListener('hashchange',route);
-refreshSession().then(route).catch(err=>{root.innerHTML=`<main class="initial">${empty('CampusFlow 暂时无法连接',err.message)}</main>`;});
+
+const showReplacedMessage=()=>toast('该账号已在其他设备登录，当前设备已退出。','error');
+function leaveReplacedSession() {
+  if(!session.user&&!session.platform)return;
+  Object.assign(session,{user:null,platform:false,profile:null,communityUnread:{count:0,messages:0},sessionReplaced:true});
+  if(dialog.open)dialog.close();
+  history.replaceState(null,'','#login');
+  route();
+  showReplacedMessage();
+}
+
+let checkingSession=false;
+async function checkSession() {
+  if(document.hidden||checkingSession||(!session.user&&!session.platform))return;
+  const csrf=session.csrf;
+  checkingSession=true;
+  try {
+    const state=await api('/auth/status');
+    if(state.sessionReplaced&&csrf===session.csrf)leaveReplacedSession();
+  } catch {} finally {checkingSession=false;}
+}
+
+window.addEventListener(sessionReplacedEvent,leaveReplacedSession);
+document.addEventListener('visibilitychange',checkSession);
+setInterval(checkSession,5000);
+refreshSession().then(()=>{
+  route();
+  if(session.sessionReplaced)showReplacedMessage();
+}).catch(err=>{root.innerHTML=`<main class="initial">${empty('CampusFlow 暂时无法连接',err.message)}</main>`;});

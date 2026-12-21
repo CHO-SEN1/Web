@@ -28,7 +28,7 @@ export async function learningView(name,id,refresh) {
   }).join('');
   return {caption:'知识点反馈',html:`<a class="back" href="#course/${h(lesson.section_id)}">${icon('back')} 返回课程</a>`+
     title(lesson.title+' · 知识点反馈',teacher?`${data.participants} 人已反馈 / 班级 ${data.enrolled} 人`:'选择掌握程度，也可以补充疑问或收藏复习。',
-      teacher?btn('新增知识点','primary','button','data-add'):aBtn('我的复习单','#study'))+
+      (teacher?btn('新增知识点','primary','button','data-add'):aBtn('我的复习单','#study'))+aBtn('课堂练习','#ai-class/'+id))+
     card('本节知识点',content||empty('还没有知识点',teacher?'添加知识点后，学生可以提交反馈。':'老师添加知识点后会出现在这里。')),
     mount:()=>{
       const done=m=>{toast(m);refresh();};

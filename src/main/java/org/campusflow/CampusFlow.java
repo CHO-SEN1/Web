@@ -16,7 +16,7 @@ public class CampusFlow {
 
     @Bean
     ApplicationRunner initialize(SchoolDirectory directory, Platform platform, SchoolSeed seed, SchoolTeachingSeed teaching,
-            Usernames usernames, SeedLogins logins,
+            Usernames usernames, SeedLogins logins, Community community,
             @Value("${campusflow.storage}") String storage) {
         return args -> {
             Files.createDirectories(Path.of(storage).toAbsolutePath());
@@ -32,6 +32,7 @@ public class CampusFlow {
                         logins.migrate(school);
                         teaching.install(school);
                     }
+                    community.install();
                     return null;
                 });
             }

@@ -1,10 +1,11 @@
 export const root = document.querySelector('#app');
 export const dialog = document.querySelector('#dialog');
-export const session = { user: null, profile: null, csrf: '', demo: false };
+export const session = { user: null, profile: null, csrf: '', demo: false, communityUnread: { count: 0, messages: 0 } };
+export const sessionReplacedEvent = 'campusflow:session-replaced';
 
 const entities = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'};
 export const h = value => String(value ?? '').replace(/[&<>"']/g, c => entities[c]);
-const glyphs = {home:'⌂',calendar:'▦',course:'▤',flag:'⚑',chat:'◫',people:'♙',import:'⇧',settings:'⚙',bell:'♧',check:'✓',arrow:'›',clock:'◷',class:'▣',file:'≡',logout:'↪',help:'?',list:'☷',menu:'☰',pin:'⌖',spark:'✧',close:'×',search:'⌕',add:'+',play:'▶',back:'‹'};
+const glyphs = {home:'⌂',calendar:'▦',course:'▤',flag:'⚑',chat:'◫',people:'♙',import:'⇧',settings:'⚙',bell:'♧',check:'✓',arrow:'›',clock:'◷',class:'▣',file:'≡',logout:'↪',help:'?',list:'☷',menu:'☰',pin:'⌖',spark:'✧',close:'×',search:'⌕',add:'+',play:'▶',back:'‹',community:'◎',heart:'♡',heartOn:'♥',star:'☆',starOn:'★',reply:'↩',mail:'✉',image:'▧',send:'➤',trash:'⌫'};
 export const icon = (name, size = '') => `<span class="icon ${size}" aria-hidden="true">${glyphs[name] || '·'}</span>`;
 export const brand = (url = '#home') => `<a class="brand" href="${url}"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span><b>CampusFlow</b><small>知序校园</small></span></a>`;
 export const role = value => ({student:'学生',teacher:'教师',admin:'管理员'})[value] || '';
@@ -25,9 +26,10 @@ export const statusBadge = value => badge(status(value), ['live','present','grad
 export const go = target => { location.hash = target.startsWith('#') ? target : '#' + target; };
 
 export async function api(path,{body,method,...options} = {}) {
+  const csrf = session.csrf;
   const headers = new Headers(options.headers || {});
   if (body !== undefined) {
-    headers.set('X-CSRF-Token',session.csrf);
+    headers.set('X-CSRF-Token',csrf);
     if (!(body instanceof FormData)) {
       headers.set('Content-Type','application/json');
       body = JSON.stringify(body);
@@ -39,12 +41,24 @@ export async function api(path,{body,method,...options} = {}) {
   if (!response.ok) {
     const error = new Error(payload?.error || '请求未完成，请稍后重试');
     error.status = response.status;
+    error.code = payload?.code;
+    error.confirmation = payload?.confirmation;
+    if(error.code==='SESSION_REPLACED'&&csrf===session.csrf)window.dispatchEvent(new Event(sessionReplacedEvent));
     throw error;
   }
   return payload;
 }
 export async function refreshSession() { Object.assign(session,await api('/session')); return session; }
 export const post = (path,body={}) => api(path,{body});
+export async function refreshCommunityUnread() {
+  const user=session.user;
+  const csrf=session.csrf;
+  if (!user) return;
+  try {
+    const unread=await api('/community/unread');
+    if(session.user===user&&session.csrf===csrf)session.communityUnread=unread;
+  } catch {}
+}
 
 let timer;
 export function toast(text,kind='success') {

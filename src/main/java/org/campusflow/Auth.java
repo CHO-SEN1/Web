@@ -28,6 +28,7 @@ class Auth {
     private final Db db;
     private final Access access;
     private final Remember remember;
+    private final LoginSessions sessions;
     private final AccountCredentials credentials;
     private final AccountCodes codes;
     private final CampusMail mail;
@@ -35,12 +36,13 @@ class Auth {
     private final boolean demo;
     private final String platformContactEmail;
 
-    Auth(Db db, Access access, Remember remember, AccountCredentials credentials, AccountCodes codes, CampusMail mail,
+    Auth(Db db, Access access, Remember remember, LoginSessions sessions, AccountCredentials credentials, AccountCodes codes, CampusMail mail,
             TransactionTemplate tx,@Value("${campusflow.demo}") boolean demo,
             @Value("${campusflow.platform-contact-email}") String platformContactEmail) {
         this.db=db;
         this.access=access;
         this.remember=remember;
+        this.sessions=sessions;
         this.credentials=credentials;
         this.codes=codes;
         this.mail=mail;
@@ -91,8 +93,14 @@ class Auth {
         result.put("demo",demo);
         result.put("schools",Schools.choices());
         result.put("school",user == null ? null : Schools.current().id());
-        result.put("platform",Platform.hasSession(request));
+        result.put("platform",sessions.platformActive(request));
+        result.put("sessionReplaced",sessions.replaced(request));
         return result;
+    }
+
+    @GetMapping("/auth/status")
+    Map<String,Boolean> status(HttpServletRequest request) {
+        return Map.of("sessionReplaced",sessions.replaced(request));
     }
 
     @PostMapping("/auth/login")
@@ -105,14 +113,18 @@ class Auth {
         if (!valid || user == null || epoch < 0) {
             throw new Problem(HttpStatus.UNAUTHORIZED,"请核对学校、身份、编号、姓名和密码");
         }
-        remember.clear(request,response);
-        request.getSession().invalidate();
-        var session = request.getSession();
-        session.setAttribute("user",user.get("id"));
-        session.setAttribute(Schools.SESSION_KEY,Schools.current().id());
-        session.setAttribute(Schools.EPOCH_KEY,epoch);
-        session.setAttribute("authStamp",user.get("password"));
-        if (flag(input,"remember") && !truth(user,"must_change")) remember.issue(request,response,string(user,"id"));
+        var identity = new LoginSessions.Identity(LoginSessions.Account.school(string(user,"id")),string(user,"password"),epoch);
+        sessions.start(request,response,identity,flag(input,"remember") && !truth(user,"must_change"),null,
+            () -> access.allowed(identity));
+        return session(request);
+    }
+
+    @PostMapping("/auth/login/confirm")
+    Map<String,Object> confirmLogin(HttpServletRequest request,HttpServletResponse response,@RequestBody Map<String,Object> input) {
+        var pending = sessions.confirm(request,required(input,"confirmation",36),false);
+        var identity = pending.identity();
+        Schools.select(identity.account().school());
+        sessions.start(request,response,identity,pending.remember(),pending,() -> access.allowed(identity));
         return session(request);
     }
 
@@ -260,8 +272,7 @@ class Auth {
             credentials.replace(user.id(),next,false);
             db.audit(user.id(),"通过邮箱验证修改密码",user.id());
         });
-        request.changeSessionId();
-        request.getSession().setAttribute("authStamp",next);
+        sessions.changePassword(request,next);
         return session(request);
     }
 
@@ -279,8 +290,7 @@ class Auth {
             db.audit(user.id(),"修改初始密码",user.id());
             return encoded;
         });
-        request.changeSessionId();
-        request.getSession().setAttribute("authStamp",next);
+        sessions.changePassword(request,next);
         return session(request);
     }
 

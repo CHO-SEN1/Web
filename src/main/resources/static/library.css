@@ -1,0 +1,28 @@
+.lib-home { display:grid; gap:1rem; }
+.lib-home [data-ai-results]:empty, .lib-search [data-form-error]:empty { display:none; }
+.lib-search { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; padding:1rem; border-radius:14px; background:#e6eeea; }
+.lib-search label { font-weight:650; }
+.lib-search input { flex:1 1 16rem; min-width:0; padding:.7rem .9rem; border:1px solid #aabcb4; border-radius:8px; background:white; }
+.lib-search [data-form-error] { flex-basis:100%; margin:0; }
+.lib-filter { display:flex; align-items:center; gap:.5rem; }
+.lib-filter select { width:auto; }
+.lib-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:.8rem; }
+.lib-book { display:flex; gap:.9rem; align-items:flex-start; padding:1rem; border:1px solid #d6e1dc; border-radius:10px; color:inherit; background:#fff; text-decoration:none; }
+.lib-book:hover,.lib-book:focus-visible { border-color:#628678; background:#f6faf7; }
+.lib-book h3 { margin:.28rem 0; font-size:1.05rem; }
+.lib-book p,.lib-book small { color:#4d655b; }
+.lib-book p { margin:.3rem 0; font-size:.9rem; line-height:1.55; }
+.lib-book strong { display:block; margin-top:.6rem; color:#215745; font-size:.85rem; }
+.lib-cover { flex:0 0 3.9rem; width:3.9rem; height:6rem; box-sizing:border-box; border-radius:2px 5px 5px 2px; background:#30596b; color:white; writing-mode:vertical-rl; padding:.55rem .45rem; font:600 .76rem/1.5 serif; letter-spacing:.12em; box-shadow:inset 4px 0 0 #0002; object-fit:cover; }
+.lib-clay { background:#8b5346; }
+.lib-moss { background:#586140; }
+.lib-ink { background:#455278; }
+.lib-contents { list-style:none; padding:0; }
+.lib-contents a { display:block; padding:.75rem; border-bottom:1px solid #d6e1dc; }
+.lib-contents span { color:#55665e; margin-right:.8rem; }
+.lib-reader { max-width:50rem; margin:auto; padding:clamp(1rem,4vw,3rem); background:#fffdf6; }
+.lib-reader header,.lib-reader footer { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; justify-content:space-between; }
+.lib-reader header { color:#506057; font-size:.9rem; }
+.lib-reader h1 { margin:2.2rem 0 1.5rem; font:600 1.85rem/1.5 serif; }
+.lib-reader p { font:1.12rem/2 "Noto Serif SC","Songti SC",serif; text-indent:2em; }
+.lib-reader footer { margin-top:2.5rem; border-top:1px solid #dadfd6; padding-top:1rem; }

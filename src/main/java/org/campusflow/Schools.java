@@ -29,7 +29,6 @@ class Schools {
     );
     static final School BASE = ALL.get(0);
     static final String SESSION_KEY = "campusflowSchool";
-    static final String EPOCH_KEY = "campusflowSchoolEpoch";
     private static final ThreadLocal<School> ACTIVE = new ThreadLocal<>();
     private static final Map<String,Entry> DIRECTORY = new ConcurrentHashMap<>();
 

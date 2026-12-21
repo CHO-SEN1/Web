@@ -253,8 +253,261 @@ CREATE TABLE IF NOT EXISTS grade_publications (
  FOREIGN KEY(student_id) REFERENCES people(id)
 );
 
+CREATE TABLE IF NOT EXISTS chat_friendships (
+ user_a VARCHAR(36) NOT NULL, user_b VARCHAR(36) NOT NULL, requested_by VARCHAR(36) NOT NULL,
+ state VARCHAR(12) NOT NULL DEFAULT 'pending', created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(user_a,user_b), INDEX chat_friendships (user_b,state),
+ FOREIGN KEY(user_a) REFERENCES users(id), FOREIGN KEY(user_b) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, thread_key VARCHAR(75) NOT NULL,
+ sender_id VARCHAR(36) NOT NULL, recipient_id VARCHAR(36) NOT NULL, nonce VARCHAR(36) NOT NULL,
+ body VARCHAR(2000) NOT NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(thread_key,sender_id,nonce), INDEX chat_messages (thread_key,id)
+);
+CREATE TABLE IF NOT EXISTS chat_read_positions (
+ viewer_id VARCHAR(36) NOT NULL, thread_key VARCHAR(75) NOT NULL, last_read BIGINT NOT NULL,
+ PRIMARY KEY(viewer_id,thread_key)
+);
 CREATE TABLE IF NOT EXISTS import_alerts (
  actor VARCHAR(36) PRIMARY KEY, problems INT NOT NULL, report MEDIUMTEXT NOT NULL,
  updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(actor) REFERENCES users(id)
+);
+
+-- 校园社区：每个校内账号拥有独立于教务档案的社区身份。
+CREATE TABLE IF NOT EXISTS community_profiles (
+ user_id VARCHAR(36) PRIMARY KEY,
+ nickname VARCHAR(24) NOT NULL,
+ avatar_file_id VARCHAR(36),
+ gender VARCHAR(12) NOT NULL DEFAULT '',
+ bio VARCHAR(240) NOT NULL DEFAULT '',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_posts (
+ id VARCHAR(36) PRIMARY KEY,
+ user_id VARCHAR(36) NOT NULL,
+ body VARCHAR(2000) NOT NULL DEFAULT '',
+ state VARCHAR(12) NOT NULL DEFAULT 'published',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ removed_by VARCHAR(36),
+ removed_at TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id),
+ FOREIGN KEY(removed_by) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_post_images (
+ id VARCHAR(36) PRIMARY KEY,
+ post_id VARCHAR(36) NOT NULL,
+ sort_order INT NOT NULL DEFAULT 0,
+ width INT NOT NULL DEFAULT 0,
+ height INT NOT NULL DEFAULT 0,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(post_id) REFERENCES community_posts(id)
+);
+CREATE TABLE IF NOT EXISTS community_comments (
+ id VARCHAR(36) PRIMARY KEY,
+ post_id VARCHAR(36) NOT NULL,
+ user_id VARCHAR(36) NOT NULL,
+ parent_id VARCHAR(36),
+ reply_to_user VARCHAR(36),
+ body VARCHAR(1000) NOT NULL,
+ state VARCHAR(12) NOT NULL DEFAULT 'published',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ removed_by VARCHAR(36),
+ removed_at TIMESTAMP,
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(user_id) REFERENCES users(id),
+ FOREIGN KEY(removed_by) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_likes (
+ post_id VARCHAR(36) NOT NULL,
+ user_id VARCHAR(36) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(post_id,user_id),
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_favorites (
+ post_id VARCHAR(36) NOT NULL,
+ user_id VARCHAR(36) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(post_id,user_id),
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_follows (
+ follower_id VARCHAR(36) NOT NULL,
+ followee_id VARCHAR(36) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(follower_id,followee_id),
+ FOREIGN KEY(follower_id) REFERENCES users(id),
+ FOREIGN KEY(followee_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_messages (
+ id VARCHAR(36) PRIMARY KEY,
+ sender_id VARCHAR(36) NOT NULL,
+ recipient_id VARCHAR(36) NOT NULL,
+ body VARCHAR(1000) NOT NULL,
+ sent BIGINT NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ read_at TIMESTAMP,
+ FOREIGN KEY(sender_id) REFERENCES users(id),
+ FOREIGN KEY(recipient_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_notifications (
+ id VARCHAR(36) PRIMARY KEY,
+ user_id VARCHAR(36) NOT NULL,
+ actor_id VARCHAR(36) NOT NULL,
+ kind VARCHAR(16) NOT NULL,
+ post_id VARCHAR(36),
+ comment_id VARCHAR(36),
+ message_id VARCHAR(36),
+ seen BOOLEAN NOT NULL DEFAULT FALSE,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id),
+ FOREIGN KEY(actor_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS community_reports (
+ id VARCHAR(36) PRIMARY KEY,
+ reporter_id VARCHAR(36) NOT NULL,
+ target_type VARCHAR(12) NOT NULL,
+ target_id VARCHAR(36) NOT NULL,
+ post_id VARCHAR(36),
+ reason VARCHAR(24) NOT NULL,
+ detail VARCHAR(500) NOT NULL DEFAULT '',
+ state VARCHAR(12) NOT NULL DEFAULT 'pending',
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ resolved_by VARCHAR(36),
+ resolved_at TIMESTAMP,
+ resolution VARCHAR(200) NOT NULL DEFAULT '',
+ FOREIGN KEY(reporter_id) REFERENCES users(id),
+ FOREIGN KEY(resolved_by) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_conversations (
+ id VARCHAR(36) PRIMARY KEY, student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36),
+ title VARCHAR(140) NOT NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(student_id) REFERENCES people(id),
+ FOREIGN KEY(section_id) REFERENCES sections(id)
+);
+CREATE TABLE IF NOT EXISTS ai_chat_turns (
+ id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NOT NULL, turn_no INT NOT NULL,
+ question TEXT NOT NULL, answer MEDIUMTEXT NOT NULL, mode VARCHAR(24) NOT NULL,
+ sources MEDIUMTEXT NOT NULL, source_status VARCHAR(30) NOT NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(conversation_id,turn_no),
+ FOREIGN KEY(conversation_id) REFERENCES ai_conversations(id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_flip_sessions (
+ id VARCHAR(36) PRIMARY KEY, student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL,
+ topic_id VARCHAR(36) NOT NULL, topic_title VARCHAR(140) NOT NULL, state VARCHAR(20) NOT NULL,
+ initial_explanation TEXT, initial_feedback TEXT, key_condition TEXT, misconception TEXT, follow_up TEXT,
+ revision TEXT, revision_feedback TEXT, variant_question TEXT, variant_options TEXT,
+ correct_index INT, rationale TEXT, selected_index INT, correct BOOLEAN,
+ material_based BOOLEAN, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(student_id) REFERENCES people(id),
+ FOREIGN KEY(section_id) REFERENCES sections(id),
+ FOREIGN KEY(topic_id) REFERENCES lesson_topics(id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_knowledge_edges (
+ section_id VARCHAR(36) NOT NULL, from_node VARCHAR(36) NOT NULL, to_node VARCHAR(36) NOT NULL,
+ relation VARCHAR(20) NOT NULL, PRIMARY KEY(section_id,from_node,to_node,relation),
+ FOREIGN KEY(section_id) REFERENCES sections(id)
+);
+CREATE TABLE IF NOT EXISTS ai_chat_topics (
+ conversation_id VARCHAR(36) PRIMARY KEY, topic_id VARCHAR(36) NOT NULL,
+ FOREIGN KEY(conversation_id) REFERENCES ai_conversations(id),
+ FOREIGN KEY(topic_id) REFERENCES lesson_topics(id)
+);
+CREATE TABLE IF NOT EXISTS ai_quizzes (
+ id VARCHAR(36) PRIMARY KEY, section_id VARCHAR(36) NOT NULL, topic_id VARCHAR(36) NOT NULL,
+ student_id VARCHAR(36), kind VARCHAR(12) NOT NULL, question TEXT NOT NULL, options_json TEXT NOT NULL,
+ correct_index INT NOT NULL, rationale TEXT NOT NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(section_id) REFERENCES sections(id),
+ FOREIGN KEY(topic_id) REFERENCES lesson_topics(id),
+ FOREIGN KEY(student_id) REFERENCES people(id)
+);
+CREATE TABLE IF NOT EXISTS ai_quiz_attempts (
+ quiz_id VARCHAR(36) NOT NULL, student_id VARCHAR(36) NOT NULL, selected_index INT NOT NULL,
+ correct BOOLEAN NOT NULL, created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(quiz_id,student_id),
+ FOREIGN KEY(quiz_id) REFERENCES ai_quizzes(id),
+ FOREIGN KEY(student_id) REFERENCES people(id)
+);
+CREATE TABLE IF NOT EXISTS ai_usage_events (
+ id VARCHAR(36) PRIMARY KEY, account_id VARCHAR(36) NOT NULL, model VARCHAR(120) NOT NULL,
+ purpose VARCHAR(30) NOT NULL, state VARCHAR(16) NOT NULL, input_tokens INT, output_tokens INT,
+ cache_hit_tokens INT, cache_miss_tokens INT, reasoning_tokens INT, estimated_cost DECIMAL(12,8),
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(account_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS ai_review_progress (
+ student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL, node_id VARCHAR(36) NOT NULL,
+ reviewed BOOLEAN NOT NULL DEFAULT FALSE, next_review DATE, updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(student_id,section_id,node_id),
+ FOREIGN KEY(student_id) REFERENCES people(id), FOREIGN KEY(section_id) REFERENCES sections(id)
+);
+CREATE TABLE IF NOT EXISTS ai_diagnostics (
+ student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL, node_id VARCHAR(36) NOT NULL,
+ evidence_hash VARCHAR(64) NOT NULL, result_json MEDIUMTEXT NOT NULL, updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(student_id,section_id,node_id),
+ FOREIGN KEY(student_id) REFERENCES people(id), FOREIGN KEY(section_id) REFERENCES sections(id)
+);
+
+CREATE TABLE IF NOT EXISTS library_progress (
+ user_id VARCHAR(36) NOT NULL, book_id VARCHAR(48) NOT NULL,
+ chapter_no INT NOT NULL, last_read TIMESTAMP(3) NOT NULL,
+ PRIMARY KEY(user_id,book_id), FOREIGN KEY(user_id) REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS library_interests (
+ user_id VARCHAR(36) NOT NULL, category VARCHAR(32) NOT NULL,
+ PRIMARY KEY(user_id,category), FOREIGN KEY(user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS lesson_stages (
+ id VARCHAR(36) PRIMARY KEY,
+ lesson_id VARCHAR(36) NOT NULL,
+ title VARCHAR(140) NOT NULL,
+ description VARCHAR(1200) NOT NULL DEFAULT '',
+ objective VARCHAR(1000) NOT NULL DEFAULT '',
+ duration_minutes INT NOT NULL DEFAULT 10 CHECK(duration_minutes BETWEEN 1 AND 180),
+ stage_order INT NOT NULL,
+ state VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','active','completed')),
+ start_time DATETIME NULL,
+ end_time DATETIME NULL,
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(lesson_id,stage_order),
+ FOREIGN KEY(lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS lesson_quizzes (
+ id VARCHAR(36) PRIMARY KEY,
+ lesson_id VARCHAR(36) NOT NULL,
+ question VARCHAR(1000) NOT NULL,
+ option_a VARCHAR(300) NOT NULL,
+ option_b VARCHAR(300) NOT NULL,
+ option_c VARCHAR(300) NOT NULL,
+ option_d VARCHAR(300) NOT NULL,
+ correct_option TINYINT NOT NULL CHECK(correct_option BETWEEN 1 AND 4),
+ explanation VARCHAR(1200) NOT NULL DEFAULT '',
+ state VARCHAR(12) NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','open','closed')),
+ created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ published_at DATETIME NULL,
+ closed_at DATETIME NULL,
+ FOREIGN KEY(lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS lesson_quiz_answers (
+ quiz_id VARCHAR(36) NOT NULL,
+ student_id VARCHAR(36) NOT NULL,
+ selected_option TINYINT NOT NULL CHECK(selected_option BETWEEN 1 AND 4),
+ is_correct BOOLEAN NOT NULL,
+ submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(quiz_id,student_id),
+ FOREIGN KEY(quiz_id) REFERENCES lesson_quizzes(id) ON DELETE CASCADE,
+ FOREIGN KEY(student_id) REFERENCES people(id)
 );

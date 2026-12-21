@@ -85,8 +85,13 @@ final class Inputs {
 
 final class Problem extends RuntimeException {
     final HttpStatus status;
+    final String code;
     Problem(HttpStatus status, String message) {
+        this(status,message,null);
+    }
+    Problem(HttpStatus status, String message, String code) {
         super(message);
         this.status = status;
+        this.code = code;
     }
 }

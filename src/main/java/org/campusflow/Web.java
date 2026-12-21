@@ -28,7 +28,7 @@ class Web {
 @Configuration
 class ApiSecurity implements WebMvcConfigurer {
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final Set<String> PUBLIC = Set.of("/api/session","/api/auth/login","/api/auth/logout",
+    private static final Set<String> PUBLIC = Set.of("/api/session","/api/auth/status","/api/auth/login","/api/auth/login/confirm","/api/auth/logout",
         "/api/auth/recovery/request","/api/auth/recovery/code","/api/auth/recovery");
     private final Access access;
     ApiSecurity(Access access) { this.access=access; }
@@ -69,7 +69,13 @@ class ApiSecurity implements WebMvcConfigurer {
 class ApiErrors {
     @ExceptionHandler(Problem.class)
     ResponseEntity<Map<String, String>> problem(Problem e) {
-        return ResponseEntity.status(e.status).body(Map.of("error", e.getMessage()));
+        var body = e.code == null ? Map.of("error",e.getMessage()) : Map.of("error",e.getMessage(),"code",e.code);
+        return ResponseEntity.status(e.status).body(body);
+    }
+
+    @ExceptionHandler(LoginInUse.class)
+    ResponseEntity<Map<String,String>> loginInUse(LoginInUse e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error",e.getMessage(),"code","LOGIN_IN_USE","confirmation",e.token));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
