@@ -25,6 +25,7 @@ final class AiClient {
     private final String url;
     private final String key;
     private final String model;
+    private final boolean vision;
     private final ObjectMapper json;
     private final AiUsage usage;
     private final int maxOutput;
@@ -33,12 +34,13 @@ final class AiClient {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     AiClient(@Value("${campusflow.ai.url}") String url, @Value("${campusflow.ai.key}") String key,
-             @Value("${campusflow.ai.model}") String model, ObjectMapper json,AiUsage usage,
+             @Value("${campusflow.ai.model}") String model, @Value("${campusflow.ai.vision}") String vision, ObjectMapper json,AiUsage usage,
              @Value("${campusflow.ai.max-output-tokens}") int maxOutput,
              @Value("${campusflow.ai.concurrent-requests}") int concurrency) {
         this.url = url.strip();
         this.key = key.strip();
         this.model = model.strip();
+        this.vision = "true".equalsIgnoreCase(vision.strip()) || ("auto".equalsIgnoreCase(vision.strip()) && isDeepSeekFlash(this.url,this.model));
         this.json = json;
         this.usage=usage;
         this.maxOutput=Math.max(256,Math.min(8192,maxOutput));
@@ -49,6 +51,13 @@ final class AiClient {
         return !url.isEmpty() && !model.isEmpty();
     }
 
+    boolean visionConfigured() { return configured()&&vision; }
+
+    private static boolean isDeepSeekFlash(String url,String model) {
+        try {return "api.deepseek.com".equalsIgnoreCase(URI.create(url).getHost())&&("deepseek-flash".equals(model)||"deepseek-v4-flash-vision-exp".equals(model));}
+        catch(IllegalArgumentException ex){return false;}
+    }
+
     String complete(List<Map<String,String>> messages) {
         return complete(messages,"learning",null);
     }
@@ -57,7 +66,7 @@ final class AiClient {
         return complete(messages,purpose,null);
     }
 
-    String complete(List<Map<String,String>> messages,String purpose,Consumer<String> delta) {
+    String complete(List<? extends Map<String,?>> messages,String purpose,Consumer<String> delta) {
         if (!configured()) throw new Problem(HttpStatus.SERVICE_UNAVAILABLE,"AI 服务尚未配置，请联系管理员");
         String actor=usage.actor(),scope=Schools.current().id()+":"+actor;
         if(!active.add(scope)) throw new Problem(HttpStatus.TOO_MANY_REQUESTS,"已有 AI 请求正在处理中");
@@ -69,7 +78,7 @@ final class AiClient {
         JsonNode tokens=null;
         boolean success=false;
         try {
-            int estimatedTokens=maxOutput+messages.stream().mapToInt(m->m.getOrDefault("content","").length()+12).sum();
+            int estimatedTokens=maxOutput+messages.stream().mapToInt(m->estimateContent(m.get("content"))+12).sum();
             reservation=usage.reserve(actor,model,purpose,estimatedTokens);
             var request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(75))
                 .header("Content-Type","application/json");
@@ -128,6 +137,19 @@ final class AiClient {
             try {if(reservation!=null)usage.finish(reservation,tokens,success);}
             finally {capacity.release();active.remove(scope);}
         }
+    }
+
+    private static int estimateContent(Object content) {
+        if(content instanceof String text)return text.length();
+        if(content instanceof List<?> parts) {
+            int total=0;
+            for(Object part:parts)if(part instanceof Map<?,?> map) {
+                if("image_url".equals(map.get("type")))total+=1024;
+                else if(map.get("text") instanceof String text)total+=text.length();
+            }
+            return total;
+        }
+        return 0;
     }
 
     private static Problem unavailable() {

@@ -84,6 +84,10 @@ AI 账单从模型返回的 usage 中记录实际输入、输出和缓存 Token�
 
 历史会话的操作菜单支持重命名、置顶、取消置顶与确认删除。置顶会话优先展示，其余按最近消息更新时间排序；操作结果保存在学校业务库中。删除会话会同步移除该会话的消息、知识点关联及会话设置，正在生成回答的会话需等待请求完成后删除。
 
+图片提问支持从本地选择 PNG/JPEG 图片或粘贴截图，每条消息最多 3 张、每张 4 MiB，最长边 4096 像素、总像素数不超过 1200 万。学生发送图片与文字后，图片随成功问答一同保存在学校业务数据库中，重新打开会话即可查看；删除会话同时删除图片。最近八轮上下文中最新的含图轮次可用于后续文字追问。服务端转码图片并去除附加元数据，图片读取采用登录、学生本人及课程权限检查。
+
+DeepSeek `deepseek-flash` 支持图文 Chat Completions，默认 `CAMPUSFLOW_AI_VISION=auto` 根据模型和接口判断是否启用。其他兼容图文 Chat Completions 的模型可在已确认支持图片输入后设置 `CAMPUSFLOW_AI_VISION=true`；也可设置 `false` 禁用。图片仅在学生发送问答时提交给配置的模型服务，后台额度与实际 Token 统计沿用原有机制。参见 [DeepSeek 图片输入文档](https://api-docs.deepseek.com/guides/vision/)。
+
 ## 数据库
 
 - [五校建库与授权](init-school-databases.sql) 创建 `campusflow` 和 `campusflow_school_2` 至 `campusflow_school_5`。五校原有数据库分别保存各自的教学数据，平台开通的新学校使用 `campusflow` 中的学校专属表。

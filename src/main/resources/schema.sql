@@ -280,6 +280,11 @@ CREATE TABLE IF NOT EXISTS ai_chat_turns (
  UNIQUE(conversation_id,turn_no),
  FOREIGN KEY(conversation_id) REFERENCES ai_conversations(id)
 );
+CREATE TABLE IF NOT EXISTS ai_chat_images (
+ id VARCHAR(36) PRIMARY KEY, turn_id VARCHAR(36) NOT NULL, sort_order INT NOT NULL,
+ mime VARCHAR(32) NOT NULL, width INT NOT NULL, height INT NOT NULL, image_data MEDIUMBLOB NOT NULL,
+ UNIQUE(turn_id,sort_order), FOREIGN KEY(turn_id) REFERENCES ai_chat_turns(id)
+);
 
 CREATE TABLE IF NOT EXISTS ai_flip_sessions (
  id VARCHAR(36) PRIMARY KEY, student_id VARCHAR(36) NOT NULL, section_id VARCHAR(36) NOT NULL,

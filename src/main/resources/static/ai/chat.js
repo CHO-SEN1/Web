@@ -1,6 +1,7 @@
 import {aBtn, api, post, btn, empty, go, h, onClick, root, session} from '../ui.js';
 import {formatAnswer} from './format.js';
 import {historyRows,mountHistory} from './chat-history.js';
+import {imageControls,mountImages,savedImages} from './chat-images.js';
 
 function references(turn) {
   const sources = turn.sources || [];
@@ -17,14 +18,19 @@ function references(turn) {
 
 function transcript(turns) {
   if (!turns.length) return `<div data-ai-empty>${empty('有什么学习问题？','可以直接提问，也可以让 AI 先给提示、逐步讲解或分析错因。')}</div>`;
-  return turns.map(turn => `<article class="ai-message ai-message-user"><b>我</b><div>${h(turn.question)}</div></article>
+  return turns.map(turn => `<article class="ai-message ai-message-user"><b>我</b><div>${h(turn.question)}</div>${savedImages(turn.images)}</article>
     <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div class="ai-rich-answer">${formatAnswer(turn.answer)}</div>${references(turn)}</article>`).join('');
 }
 
 async function streamMessage(path,body,delta) {
-  const response=await fetch('/api'+path,{method:'POST',credentials:'same-origin',
-    headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify(body)});
+  const multipart=body instanceof FormData;
+  let response;
+  try {
+    response=await fetch('/api'+path,{method:'POST',credentials:'same-origin',
+      headers:{...(multipart?{}:{'Content-Type':'application/json'}),'X-CSRF-Token':session.csrf},body:multipart?body:JSON.stringify(body)});
+  } catch {throw new Error('网络连接失败，请检查网络并重试');}
   if(!response.ok) {
+    if(response.status===413)throw new Error('图片上传超过服务限制，请缩小图片后重试');
     const err=await response.json().catch(()=>({}));
     throw new Error(err.error||'发送失败，请重试');
   }
@@ -56,8 +62,9 @@ export async function chatView(section, conversationId, refresh) {
     conversationId ? api('/ai/conversations/'+encodeURIComponent(conversationId)) : Promise.resolve(null)]);
   if (chat && chat.section !== sectionId) throw new Error('该会话属于另一学习范围，请切换会话。');
   const compose = `<form class="ai-compose" data-ai-form>
-    <label class="field ai-question"><textarea name="question" aria-label="你的学习问题" required maxlength="4000" rows="2"
-      placeholder="输入学习问题或解题过程">${chat?.topicTitle&&!chat.turns.length?h('请讲解'+chat.topicTitle+'，并给出典型例题。'):''}</textarea></label>
+    <label class="field ai-question"><textarea name="question" aria-label="你的学习问题" maxlength="4000" rows="2"
+      placeholder="${status.visionConfigured?'输入学习问题，或上传题目截图':'输入学习问题或解题过程'}">${chat?.topicTitle&&!chat.turns.length?h('请讲解'+chat.topicTitle+'，并给出典型例题。'):''}</textarea></label>
+    ${imageControls(status.visionConfigured)}
     <div class="ai-compose-actions">
       ${btn('发送','primary','submit',status.configured ? '' : 'disabled')}</div>
     <p data-ai-status role="status" class="muted">${status.configured ? '' : 'AI 服务尚未配置，请联系管理员。'}</p>
@@ -96,6 +103,7 @@ export async function chatView(section, conversationId, refresh) {
         toggle.textContent = expanded ? '收起' : '展开';
       };
       const notice = form.querySelector('[data-ai-status]');
+      const imagePicker=mountImages(form,status.visionConfigured,notice);
       const button = form.querySelector('button[type=submit]');
       const messages = root.querySelector('[data-ai-transcript]');
       messages.scrollTop = messages.scrollHeight;
@@ -103,10 +111,12 @@ export async function chatView(section, conversationId, refresh) {
       form.onsubmit = async event => {
         event.preventDefault();
         if (button.disabled) return;
-        if (!String(form.elements.question.value).trim()) return;
         const question=form.elements.question.value.trim();
+        const files=imagePicker.files();
+        if (!question&&!files.length){notice.textContent='请输入学习问题或添加图片';return;}
         button.disabled = true;
         history.setBusy(true);
+        imagePicker.setBusy(true);
         form.elements.question.readOnly = true;
         notice.textContent = 'AI 正在查找资料并思考…';
         let pendingQuestion=null,pendingReply=null;
@@ -114,16 +124,16 @@ export async function chatView(section, conversationId, refresh) {
           if (!activeId) activeId = (await post('/ai/conversations',{section:sectionId})).id;
           const emptyState=messages.querySelector('[data-ai-empty]');
           if(emptyState)emptyState.hidden=true;
-          messages.insertAdjacentHTML('beforeend',`<article class="ai-message ai-message-user"><b>我</b><div>${h(question)}</div></article>
+          messages.insertAdjacentHTML('beforeend',`<article class="ai-message ai-message-user"><b>我</b><div>${h(question||'请阅读图片中的学习问题，并给出解答。')}</div>${imagePicker.markup()}</article>
             <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div data-stream-text>正在思考…</div></article>`);
           pendingReply=messages.lastElementChild;
           pendingQuestion=pendingReply.previousElementSibling;
           const preview=pendingReply.querySelector('[data-stream-text]');
           messages.scrollTop=messages.scrollHeight;
           let answer='';
-          await streamMessage('/ai/conversations/'+encodeURIComponent(activeId)+'/messages/stream',{
-            question
-          },text=>{
+          let payload={question};
+          if(files.length){payload=new FormData();payload.append('question',question);files.forEach(file=>payload.append('images',file,file.name||'screenshot.png'));}
+          await streamMessage('/ai/conversations/'+encodeURIComponent(activeId)+'/messages/stream',payload,text=>{
             answer+=text;
             if(preview.isConnected){
               const atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;
@@ -144,6 +154,7 @@ export async function chatView(section, conversationId, refresh) {
           if (form.isConnected) {
             button.disabled = !status.configured;
             history.setBusy(false);
+            imagePicker.setBusy(false);
             form.elements.question.readOnly = false;
           }
         }

@@ -48,6 +48,7 @@ campusflow:
     url: ${CAMPUSFLOW_AI_URL:}
     key: ${CAMPUSFLOW_AI_KEY:}
     model: ${CAMPUSFLOW_AI_MODEL:}
+    vision: ${CAMPUSFLOW_AI_VISION:auto}
     daily-requests: ${CAMPUSFLOW_AI_DAILY_REQUESTS:80}
     daily-tokens: ${CAMPUSFLOW_AI_DAILY_TOKENS:150000}
     max-output-tokens: ${CAMPUSFLOW_AI_MAX_OUTPUT:2048}
