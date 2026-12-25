@@ -1,28 +1,50 @@
+.ai-chat-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; }
+.ai-chat-heading h1 { font-size:clamp(20px,2vw,27px); margin:0; }
+.ai-course-actions { flex-wrap:wrap; gap:6px; }
+.ai-course-actions .button { min-height:34px; padding:6px 10px; font-size:13px; }
 .ai-chat-layout {
   display: grid;
-  grid-template-columns: minmax(180px, 245px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(185px, 245px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  --ai-chat-height: clamp(420px, calc(100dvh - 170px), 1050px);
 }
-.ai-history .panel-head { flex-wrap: wrap; gap: 8px; }
+.ai-history,.ai-chat-panel { display:flex; flex-direction:column; min-width:0; height:var(--ai-chat-height); padding:14px; }
+.ai-history-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+.ai-history-head h2 { font-size:15px; flex:1; margin:0; }
+.ai-history-head [data-ai-new] { min-height:35px; white-space:nowrap; }
+.ai-history-toggle { display:none; }
+.ai-history-list { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; margin-top:6px; scrollbar-width:thin; }
+.ai-history-item { padding:10px; margin:2px 0; border-radius:8px; }
+.ai-history-item:hover { background:var(--paper); }
 .ai-history-item[aria-current="page"] {
   background: var(--mint);
   color: var(--deep);
   border-radius: 8px;
 }
 .ai-history-item .item-copy { min-width: 0; overflow-wrap: anywhere; }
+.ai-history-item .item-copy b { font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.ai-history-item small { font-size:12px; }
+.ai-chat-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+.ai-chat-header h2 { min-width:0; overflow-wrap:anywhere; font-size:17px; margin:0; }
+.ai-chat-header .button { flex:none; min-height:35px; }
 .ai-transcript {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  min-height: 270px;
-  max-height: 65vh;
+  flex:1;
+  gap: 12px;
+  min-height: 0;
   overflow-y: auto;
-  padding: 4px;
+  overscroll-behavior:contain;
+  padding: 14px 4px;
 }
+.ai-transcript [data-ai-empty] { margin:auto 0; }
+.ai-transcript [data-ai-empty][hidden] { display:none; }
 .ai-message {
   max-width: 95%;
-  padding: 14px;
+  min-width:0;
+  flex:none;
+  padding: 12px;
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
@@ -38,12 +60,21 @@
 .ai-message small, .ai-source-note { color: var(--muted); }
 .ai-sources { border-top: 1px solid var(--line); padding-top: 10px; font-size: 0.9rem; }
 .ai-sources a { color: var(--green); text-decoration: underline; line-height: 1.7; }
-.ai-compose { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
-.ai-compose-actions { display: flex; justify-content: space-between; gap: 12px; align-items: end; margin-top: 8px; }
-.ai-compose-actions .field { min-width: 150px; }
+.ai-compose { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; border-top:1px solid var(--line); padding-top:10px; }
+.ai-question textarea { min-height:55px; max-height:140px; resize:vertical; line-height:1.5; }
+.ai-compose-actions { display:flex; justify-content:flex-end; }
+.ai-compose-actions button { min-height:41px; min-width:70px; }
+.ai-compose [data-ai-status] { grid-column:1/-1; margin:0; overflow-wrap:anywhere; }
 .ai-compose [data-ai-status]:empty { display: none; }
 @media (max-width: 740px) {
-  .ai-chat-layout { grid-template-columns: 1fr; }
-  .ai-history { max-height: 240px; overflow: auto; }
-  .ai-transcript { max-height: 60vh; }
+  .ai-chat-layout { grid-template-columns:minmax(0,1fr); --ai-chat-height:clamp(380px,calc(100dvh - 210px),850px); }
+  .ai-history { height:auto; padding:10px 12px; }
+  .ai-history-head { padding-bottom:0; border:0; }
+  .ai-history-toggle { display:inline-flex; min-height:35px; }
+  .ai-history-list { display:none; max-height:200px; margin-top:8px; }
+  .ai-history-open .ai-history-list { display:block; }
+  .ai-chat-panel { padding:12px; }
+  .ai-chat-heading { margin-bottom:10px; }
+  .ai-course-actions { gap:4px; }
+  .ai-message { max-width:100%; }
 }

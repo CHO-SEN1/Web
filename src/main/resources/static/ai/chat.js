@@ -1,13 +1,5 @@
-import {aBtn, api, post, btn, card, empty, go, h, moment, onClick, root, select, title, session} from '../ui.js';
+import {aBtn, api, post, btn, empty, go, h, moment, onClick, root, session} from '../ui.js';
 import {formatAnswer} from './format.js';
-
-const modes = [
-  ['explain','完整讲解'],
-  ['hint','只给提示'],
-  ['steps','分步解答'],
-  ['mistake','分析错因'],
-  ['similar','生成同类题']
-];
 
 function references(turn) {
   const sources = turn.sources || [];
@@ -23,9 +15,8 @@ function references(turn) {
 }
 
 function transcript(turns) {
-  if (!turns.length) return empty('有什么学习问题？','可以描述你的疑问、解题过程，或选择只给提示。');
-  return turns.map(turn => `<article class="ai-message ai-message-user"><b>我</b><div>${h(turn.question)}</div>
-    <small>${h(modes.find(mode => mode[0] === turn.mode)?.[1] || '问答')}</small></article>
+  if (!turns.length) return `<div data-ai-empty>${empty('有什么学习问题？','可以直接提问，也可以让 AI 先给提示、逐步讲解或分析错因。')}</div>`;
+  return turns.map(turn => `<article class="ai-message ai-message-user"><b>我</b><div>${h(turn.question)}</div></article>
     <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div class="ai-rich-answer">${formatAnswer(turn.answer)}</div>${references(turn)}</article>`).join('');
 }
 
@@ -60,31 +51,36 @@ export async function chatView(section, conversationId, refresh) {
   const sectionId = section?.id || '';
   const route = '#ai/' + encodeURIComponent(sectionId || 'general');
   const query = '?section=' + encodeURIComponent(sectionId);
-  const [conversations, status, usage] = await Promise.all([api('/ai/conversations'+query),api('/ai/status'),api('/ai/usage')]);
-  const chat = conversationId ? await api('/ai/conversations/'+encodeURIComponent(conversationId)) : null;
+  const [conversations, status, chat] = await Promise.all([api('/ai/conversations'+query),api('/ai/status'),
+    conversationId ? api('/ai/conversations/'+encodeURIComponent(conversationId)) : Promise.resolve(null)]);
   if (chat && chat.section !== sectionId) throw new Error('该会话属于另一学习范围，请切换会话。');
   const history = conversations.map(item => `<a class="list-item ai-history-item" href="${route}/${encodeURIComponent(item.id)}"
     ${item.id === conversationId ? 'aria-current="page"' : ''}><span class="item-copy"><b>${h(item.title)}</b>
     <small>${h(moment(item.updated))}</small></span></a>`).join('');
   const compose = `<form class="ai-compose" data-ai-form>
-    <label class="field"><span>你的问题</span><textarea name="question" required maxlength="4000" rows="4"
-      placeholder="输入问题或你的解题过程">${chat?.topicTitle&&!chat.turns.length?h('请讲解'+chat.topicTitle+'，并给出典型例题。'):''}</textarea></label>
-    <div class="ai-compose-actions">${select('回答方式','mode',modes,'explain')}
+    <label class="field ai-question"><textarea name="question" aria-label="你的学习问题" required maxlength="4000" rows="2"
+      placeholder="输入学习问题或解题过程">${chat?.topicTitle&&!chat.turns.length?h('请讲解'+chat.topicTitle+'，并给出典型例题。'):''}</textarea></label>
+    <div class="ai-compose-actions">
       ${btn('发送','primary','submit',status.configured ? '' : 'disabled')}</div>
     <p data-ai-status role="status" class="muted">${status.configured ? '' : 'AI 服务尚未配置，请联系管理员。'}</p>
   </form>`;
   const heading = section ? section.title + ' · AI 问答' : '通用 AI 问答';
-  const actions = aBtn('切换课程','#ai','secondary') +
-    (section ? aBtn('课程资料','#course/'+encodeURIComponent(section.id)+'/materials','secondary')+
+  const actions = section ? aBtn('课程资料','#course/'+encodeURIComponent(section.id)+'/materials','secondary')+
       aBtn('翻转课堂',route+'/flip','secondary')+aBtn('个人学情',route+'/analysis','secondary')+
-      aBtn('知识图谱',route+'/graph','secondary')+aBtn('复习自测',route+'/review','secondary') : '');
+      aBtn('知识图谱',route+'/graph','secondary')+aBtn('复习自测',route+'/review','secondary') : '';
   return {
     caption:'AI助学',
-    html:title(heading,section ? [section.code,section.term].filter(Boolean).join(' · ') : '跨课程学习与概念解释',actions)+
-      `<div class="ai-chat-layout">
-        ${card('历史会话',`<p class="muted">今日调用 ${h(usage.requests)}/${h(usage.requestLimit)} · Token ${h(usage.totalTokens)}/${h(usage.tokenLimit)}<br>预计费用 ¥${h(Number(usage.estimatedCost).toFixed(4))}${usage.unknownUsage?' · 部分用量未知':''}</p>`+
-          (history || empty('暂无会话')),btn('新建会话','primary','button','data-ai-new'),'ai-history')}
-        ${card(chat?.title || '新对话',`<div class="ai-transcript" data-ai-transcript aria-live="polite">${transcript(chat?.turns || [])}</div>${compose}`,'','ai-chat-panel')}
+    html:`<div class="ai-chat-heading"><h1>${h(heading)}</h1>${actions ? `<div class="actions ai-course-actions">${actions}</div>` : ''}</div>
+      <div class="ai-chat-layout">
+        <aside class="panel ai-history" aria-label="历史会话">
+          <header class="ai-history-head"><h2>历史会话</h2>${btn('新建会话','primary','button','data-ai-new')}
+            <button class="button secondary ai-history-toggle" type="button" data-ai-history-toggle aria-expanded="false" aria-controls="ai-history-list">展开</button></header>
+          <div id="ai-history-list" class="ai-history-list">${history || empty('暂无会话')}</div>
+        </aside>
+        <section class="panel ai-chat-panel" aria-label="AI 对话">
+          <header class="ai-chat-header"><h2>${h(chat?.title || '新对话')}</h2>${aBtn('切换课程','#ai','secondary')}</header>
+          <div class="ai-transcript" data-ai-transcript aria-live="polite">${transcript(chat?.turns || [])}</div>${compose}
+        </section>
       </div>`,
     mount() {
       onClick(root.querySelector('[data-ai-new]'),async () => {
@@ -92,6 +88,13 @@ export async function chatView(section, conversationId, refresh) {
         go(route+'/'+encodeURIComponent(created.id));
       });
       const form = root.querySelector('[data-ai-form]');
+      const toggle = root.querySelector('[data-ai-history-toggle]');
+      const historyPanel = root.querySelector('.ai-history');
+      toggle.onclick = () => {
+        const expanded = historyPanel.classList.toggle('ai-history-open');
+        toggle.setAttribute('aria-expanded',String(expanded));
+        toggle.textContent = expanded ? '收起' : '展开';
+      };
       const notice = form.querySelector('[data-ai-status]');
       const button = form.querySelector('button[type=submit]');
       const messages = root.querySelector('[data-ai-transcript]');
@@ -101,23 +104,31 @@ export async function chatView(section, conversationId, refresh) {
         event.preventDefault();
         if (button.disabled) return;
         if (!String(form.elements.question.value).trim()) return;
+        const question=form.elements.question.value.trim();
         button.disabled = true;
+        form.elements.question.readOnly = true;
         notice.textContent = 'AI 正在查找资料并思考…';
         let pendingQuestion=null,pendingReply=null;
         try {
           if (!activeId) activeId = (await post('/ai/conversations',{section:sectionId})).id;
-          const question=form.elements.question.value;
+          const emptyState=messages.querySelector('[data-ai-empty]');
+          if(emptyState)emptyState.hidden=true;
           messages.insertAdjacentHTML('beforeend',`<article class="ai-message ai-message-user"><b>我</b><div>${h(question)}</div></article>
             <article class="ai-message ai-message-assistant"><b>AI 学习助手</b><div data-stream-text>正在思考…</div></article>`);
           pendingReply=messages.lastElementChild;
           pendingQuestion=pendingReply.previousElementSibling;
           const preview=pendingReply.querySelector('[data-stream-text]');
+          messages.scrollTop=messages.scrollHeight;
           let answer='';
           await streamMessage('/ai/conversations/'+encodeURIComponent(activeId)+'/messages/stream',{
-            question,mode:form.elements.mode.value
+            question
           },text=>{
             answer+=text;
-            if(preview.isConnected){preview.textContent=answer;messages.scrollTop=messages.scrollHeight;}
+            if(preview.isConnected){
+              const atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;
+              preview.textContent=answer;
+              if(atBottom)messages.scrollTop=messages.scrollHeight;
+            }
           });
           if (!form.isConnected) return;
           if (activeId !== conversationId) go(route+'/'+encodeURIComponent(activeId));
@@ -125,9 +136,14 @@ export async function chatView(section, conversationId, refresh) {
         } catch (error) {
           pendingQuestion?.remove();
           pendingReply?.remove();
+          const emptyState=messages.querySelector('[data-ai-empty]');
+          if(emptyState)emptyState.hidden=false;
           if (form.isConnected) notice.textContent = error.message || '发送失败，请重试';
         } finally {
-          if (form.isConnected) button.disabled = !status.configured;
+          if (form.isConnected) {
+            button.disabled = !status.configured;
+            form.elements.question.readOnly = false;
+          }
         }
       };
     }

@@ -143,7 +143,7 @@ class AiChat {
     private Map<String,Object> generateTurn(HttpServletRequest request,String id,Map<String,Object> input,Consumer<String> delta) {
         var record = owned(request,id,false);
         String question = required(input,"question",4000);
-        String mode = option(input,"mode","explain","hint","steps","mistake","similar");
+        String mode = input.containsKey("mode") ? option(input,"mode","auto","explain","hint","steps","mistake","similar") : "auto";
         var section = record.get("section_id") == null ? null : string(record,"section_id");
         var history = db.list("""
             SELECT turn_no,question,answer FROM ai_chat_turns WHERE conversation_id=?
@@ -198,6 +198,7 @@ class AiChat {
     private List<Map<String,String>> prompt(String question,String mode,List<Map<String,Object>> history,
                                             List<AiMaterialSearch.Match> matches) {
         String instruction = switch (mode) {
+            case "auto" -> "根据学生本轮问题的意图和明确要求决定回答方式。要求提示时仅提供启发式提示，不直接揭晓最终答案；要求逐步解答、错因分析或同类练习时按要求提供；未指定方式时清楚解释问题，必要时结合例子。";
             case "hint" -> "只给逐步启发式提示，避免直接泄露最终答案。";
             case "steps" -> "分步骤解答，并解释各步骤的理由。";
             case "mistake" -> "分析学生给出的错因，指出错误所在及修正方法。";
