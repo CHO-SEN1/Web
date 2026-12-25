@@ -1,5 +1,6 @@
-import {aBtn, api, post, btn, empty, go, h, moment, onClick, root, session} from '../ui.js';
+import {aBtn, api, post, btn, empty, go, h, onClick, root, session} from '../ui.js';
 import {formatAnswer} from './format.js';
+import {historyRows,mountHistory} from './chat-history.js';
 
 function references(turn) {
   const sources = turn.sources || [];
@@ -54,9 +55,6 @@ export async function chatView(section, conversationId, refresh) {
   const [conversations, status, chat] = await Promise.all([api('/ai/conversations'+query),api('/ai/status'),
     conversationId ? api('/ai/conversations/'+encodeURIComponent(conversationId)) : Promise.resolve(null)]);
   if (chat && chat.section !== sectionId) throw new Error('该会话属于另一学习范围，请切换会话。');
-  const history = conversations.map(item => `<a class="list-item ai-history-item" href="${route}/${encodeURIComponent(item.id)}"
-    ${item.id === conversationId ? 'aria-current="page"' : ''}><span class="item-copy"><b>${h(item.title)}</b>
-    <small>${h(moment(item.updated))}</small></span></a>`).join('');
   const compose = `<form class="ai-compose" data-ai-form>
     <label class="field ai-question"><textarea name="question" aria-label="你的学习问题" required maxlength="4000" rows="2"
       placeholder="输入学习问题或解题过程">${chat?.topicTitle&&!chat.turns.length?h('请讲解'+chat.topicTitle+'，并给出典型例题。'):''}</textarea></label>
@@ -75,10 +73,10 @@ export async function chatView(section, conversationId, refresh) {
         <aside class="panel ai-history" aria-label="历史会话">
           <header class="ai-history-head"><h2>历史会话</h2>${btn('新建会话','primary','button','data-ai-new')}
             <button class="button secondary ai-history-toggle" type="button" data-ai-history-toggle aria-expanded="false" aria-controls="ai-history-list">展开</button></header>
-          <div id="ai-history-list" class="ai-history-list">${history || empty('暂无会话')}</div>
+          <div id="ai-history-list" class="ai-history-list">${historyRows(conversations,route,conversationId)}</div>
         </aside>
         <section class="panel ai-chat-panel" aria-label="AI 对话">
-          <header class="ai-chat-header"><h2>${h(chat?.title || '新对话')}</h2>${aBtn('切换课程','#ai','secondary')}</header>
+          <header class="ai-chat-header"><h2 data-ai-title>${h(chat?.title || '新对话')}</h2>${aBtn('切换课程','#ai','secondary')}</header>
           <div class="ai-transcript" data-ai-transcript aria-live="polite">${transcript(chat?.turns || [])}</div>${compose}
         </section>
       </div>`,
@@ -90,6 +88,8 @@ export async function chatView(section, conversationId, refresh) {
       const form = root.querySelector('[data-ai-form]');
       const toggle = root.querySelector('[data-ai-history-toggle]');
       const historyPanel = root.querySelector('.ai-history');
+      const history = mountHistory(historyPanel.querySelector('.ai-history-list'),conversations,route,conversationId,query,
+        title=>{root.querySelector('[data-ai-title]').textContent=title;});
       toggle.onclick = () => {
         const expanded = historyPanel.classList.toggle('ai-history-open');
         toggle.setAttribute('aria-expanded',String(expanded));
@@ -106,6 +106,7 @@ export async function chatView(section, conversationId, refresh) {
         if (!String(form.elements.question.value).trim()) return;
         const question=form.elements.question.value.trim();
         button.disabled = true;
+        history.setBusy(true);
         form.elements.question.readOnly = true;
         notice.textContent = 'AI 正在查找资料并思考…';
         let pendingQuestion=null,pendingReply=null;
@@ -142,6 +143,7 @@ export async function chatView(section, conversationId, refresh) {
         } finally {
           if (form.isConnected) {
             button.disabled = !status.configured;
+            history.setBusy(false);
             form.elements.question.readOnly = false;
           }
         }

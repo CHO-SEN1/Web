@@ -266,6 +266,12 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
  FOREIGN KEY(student_id) REFERENCES people(id),
  FOREIGN KEY(section_id) REFERENCES sections(id)
 );
+CREATE TABLE IF NOT EXISTS ai_conversation_settings (
+ conversation_id VARCHAR(36) PRIMARY KEY,
+ pinned BOOLEAN NOT NULL DEFAULT FALSE,
+ renamed BOOLEAN NOT NULL DEFAULT FALSE,
+ FOREIGN KEY(conversation_id) REFERENCES ai_conversations(id)
+);
 CREATE TABLE IF NOT EXISTS ai_chat_turns (
  id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NOT NULL, turn_no INT NOT NULL,
  question TEXT NOT NULL, answer MEDIUMTEXT NOT NULL, mode VARCHAR(24) NOT NULL,

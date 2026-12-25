@@ -15,9 +15,10 @@
 .ai-history-head [data-ai-new] { min-height:35px; white-space:nowrap; }
 .ai-history-toggle { display:none; }
 .ai-history-list { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; margin-top:6px; scrollbar-width:thin; }
-.ai-history-item { padding:10px; margin:2px 0; border-radius:8px; }
-.ai-history-item:hover { background:var(--paper); }
-.ai-history-item[aria-current="page"] {
+.ai-history-row { display:grid; grid-template-columns:minmax(0,1fr) 34px; gap:2px; align-items:center; margin:2px 0; border-radius:8px; min-width:0; }
+.ai-history-item { padding:10px 4px 10px 10px; border:0; margin:0; border-radius:8px; min-width:0; }
+.ai-history-row:hover { background:var(--paper); }
+.ai-history-row:has(.ai-history-item[aria-current="page"]) {
   background: var(--mint);
   color: var(--deep);
   border-radius: 8px;
@@ -25,6 +26,16 @@
 .ai-history-item .item-copy { min-width: 0; overflow-wrap: anywhere; }
 .ai-history-item .item-copy b { font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .ai-history-item small { font-size:12px; }
+.ai-pin-indicator { color:var(--green); font-weight:650; }
+.ai-history-menu-toggle { border:0; border-radius:7px; background:transparent; color:var(--muted); width:32px; height:34px; font-size:22px; font-weight:700; line-height:1; cursor:pointer; }
+.ai-history-menu-toggle:hover,.ai-history-menu-toggle[aria-expanded="true"] { background:var(--paper); color:var(--deep); }
+.ai-history-menu-toggle:focus-visible,.ai-history-menu button:focus-visible { outline:2px solid var(--green); outline-offset:-2px; }
+.ai-history-menu-toggle:disabled { opacity:.45; cursor:default; }
+.ai-history-menu { grid-column:1/-1; display:grid; gap:2px; padding:4px; margin:0 5px 6px; background:white; border:1px solid var(--line); border-radius:8px; }
+.ai-history-menu[hidden] { display:none; }
+.ai-history-menu button { border:0; border-radius:5px; background:transparent; text-align:left; padding:7px 10px; color:var(--ink); font:inherit; cursor:pointer; }
+.ai-history-menu button:hover { background:var(--paper); }
+.ai-history-menu .ai-history-delete { color:#a33d2d; }
 .ai-chat-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; border-bottom:1px solid var(--line); }
 .ai-chat-header h2 { min-width:0; overflow-wrap:anywhere; font-size:17px; margin:0; }
 .ai-chat-header .button { flex:none; min-height:35px; }

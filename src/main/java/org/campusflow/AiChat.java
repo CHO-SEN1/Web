@@ -63,14 +63,16 @@ class AiChat {
         String person = access.person(student);
         if (section.isBlank()) {
             return db.list("""
-                SELECT id,title,section_id,updated FROM ai_conversations
-                WHERE student_id=? AND section_id IS NULL ORDER BY updated DESC,id
+                SELECT c.id,c.title,c.section_id,c.updated,COALESCE(p.pinned,FALSE) AS pinned
+                FROM ai_conversations c LEFT JOIN ai_conversation_settings p ON p.conversation_id=c.id
+                WHERE c.student_id=? AND c.section_id IS NULL ORDER BY pinned DESC,c.updated DESC,c.id
                 """,person);
         }
         access.section(student,section,false);
         return db.list("""
-            SELECT id,title,section_id,updated FROM ai_conversations
-            WHERE student_id=? AND section_id=? ORDER BY updated DESC,id
+            SELECT c.id,c.title,c.section_id,c.updated,COALESCE(p.pinned,FALSE) AS pinned
+            FROM ai_conversations c LEFT JOIN ai_conversation_settings p ON p.conversation_id=c.id
+            WHERE c.student_id=? AND c.section_id=? ORDER BY pinned DESC,c.updated DESC,c.id
             """,person,section);
     }
 
@@ -105,7 +107,51 @@ class AiChat {
         for (var turn : turns) turn.put("sources",readSources(string(turn,"sources")));
         var topic=db.one("SELECT t.title FROM ai_chat_topics ct JOIN lesson_topics t ON t.id=ct.topic_id WHERE ct.conversation_id=?",id);
         return Map.of("id",id,"section",string(record,"section_id"),"title",string(record,"title"),"turns",turns,
+            "pinned",db.count("SELECT COUNT(*) FROM ai_conversation_settings WHERE conversation_id=? AND pinned=TRUE",id)>0,
             "topicTitle",topic==null?"":string(topic,"title"));
+    }
+
+    @PostMapping("/conversations/{id}/rename")
+    @Transactional
+    Map<String,Object> rename(HttpServletRequest request,@PathVariable String id,@RequestBody Map<String,Object> input) {
+        owned(request,id,true);
+        String title=required(input,"title",140);
+        if(title.codePoints().anyMatch(Character::isISOControl))throw bad("会话名称包含无效字符");
+        db.exec("UPDATE ai_conversations SET title=? WHERE id=?",title,id);
+        db.exec("""
+            INSERT INTO ai_conversation_settings(conversation_id,renamed) VALUES(?,TRUE)
+            ON DUPLICATE KEY UPDATE renamed=TRUE
+            """,id);
+        return Map.of("title",title);
+    }
+
+    @PostMapping("/conversations/{id}/pin")
+    @Transactional
+    Map<String,Object> pin(HttpServletRequest request,@PathVariable String id,@RequestBody Map<String,Object> input) {
+        owned(request,id,true);
+        if(!(input.get("pinned") instanceof Boolean pinned))throw bad("请选择置顶状态");
+        db.exec("""
+            INSERT INTO ai_conversation_settings(conversation_id,pinned) VALUES(?,?)
+            ON DUPLICATE KEY UPDATE pinned=VALUES(pinned)
+            """,id,pinned);
+        return Map.of("pinned",pinned);
+    }
+
+    @PostMapping("/conversations/{id}/delete")
+    Map<String,Object> delete(HttpServletRequest request,@PathVariable String id) {
+        owned(request,id,false);
+        String scope=Schools.current().id()+":"+id;
+        if(!pending.add(scope))throw new Problem(HttpStatus.CONFLICT,"该会话正在回答，请稍后删除");
+        try {
+            tx.executeWithoutResult(status->{
+                owned(request,id,true);
+                db.exec("DELETE FROM ai_chat_turns WHERE conversation_id=?",id);
+                db.exec("DELETE FROM ai_chat_topics WHERE conversation_id=?",id);
+                db.exec("DELETE FROM ai_conversation_settings WHERE conversation_id=?",id);
+                db.exec("DELETE FROM ai_conversations WHERE id=?",id);
+            });
+            return Map.of("ok",true);
+        } finally {pending.remove(scope);}
     }
 
     @PostMapping("/conversations/{id}/messages")
@@ -172,16 +218,20 @@ class AiChat {
             "number",index,"source",sources.get(index-1).source())).toList();
         String sourceStatus = section==null?"general":references.isEmpty()?"insufficient":"cited";
         String turnId = Db.id();
-        String title = next==1?question.substring(0,Math.min(100,question.length())):string(record,"title");
         String finalAnswer=answer;
         tx.executeWithoutResult(status->{
-            owned(request,id,true);
+            var current=owned(request,id,true);
             if(db.count("SELECT COUNT(*) FROM ai_chat_turns WHERE conversation_id=?",id)!=next-1)
                 throw bad("会话已更新，请刷新后重试");
             db.exec("""
                 INSERT INTO ai_chat_turns(id,conversation_id,turn_no,question,answer,mode,sources,source_status)
                 VALUES(?,?,?,?,?,?,?,?)
                 """,turnId,id,next,question,finalAnswer,mode,writeSources(references),sourceStatus);
+            String title=string(current,"title");
+            if(next==1&&db.count("SELECT COUNT(*) FROM ai_conversation_settings WHERE conversation_id=? AND renamed=TRUE",id)==0) {
+                int end=question.offsetByCodePoints(0,Math.min(100,question.codePointCount(0,question.length())));
+                title=question.substring(0,end);
+            }
             db.exec("UPDATE ai_conversations SET title=?,updated=CURRENT_TIMESTAMP WHERE id=?",title,id);
         });
         return Map.of("id",turnId,"answer",answer,"sources",references,"source_status",sourceStatus);
