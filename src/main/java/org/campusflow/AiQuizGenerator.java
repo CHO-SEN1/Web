@@ -35,25 +35,33 @@ final class AiQuizGenerator {
             只返回 JSON：{"question":"题干","options":["A","B","C","D"],"correctIndex":0,"rationale":"解析"}。
             """;
         try {
-            String reply=client.complete(List.of(Map.of("role","system","content",instruction+"\n"+context),
-                Map.of("role","user","content",json.writeValueAsString(previousQuestions))),"selftest");
-            if(reply.startsWith("```")) {
-                int start=reply.indexOf('\n'),end=reply.lastIndexOf("```");
-                if(start<0||end<=start) throw invalid();
-                reply=reply.substring(start+1,end).strip();
+            String previous=json.writeValueAsString(previousQuestions);
+            for(int attempt=0;attempt<2;attempt++) {
+                String retry=attempt==0?"":"\n上次生成的题干与历史题目重复。本次为重试，请改用完全不同的具体情境、数据或考查角度，避免复述任何历史题干。";
+                String reply=client.complete(List.of(Map.of("role","system","content",instruction+retry+"\n"+context),
+                    Map.of("role","user","content",previous)),"selftest");
+                Item item=decode(reply);
+                if(previousQuestions.stream().noneMatch(old->AiKnowledge.normalized(old).equals(AiKnowledge.normalized(item.question()))))return item;
             }
-            JsonNode tree=json.readTree(reply);
-            if(tree==null||!tree.isObject()||!tree.path("options").isArray()||tree.path("options").size()!=4) throw invalid();
-            var options=new ArrayList<String>();
-            for(var choice:tree.path("options")) options.add(value(choice,800));
-            var index=tree.path("correctIndex");
-            if(!index.isIntegralNumber()||!index.canConvertToInt()||index.intValue()<0||index.intValue()>3||
-                new HashSet<>(options).size()!=4) throw invalid();
-            String question=value(tree.path("question"),1600);
-            if(previousQuestions.stream().anyMatch(old->AiKnowledge.normalized(old).equals(AiKnowledge.normalized(question))))
-                throw new Problem(HttpStatus.BAD_GATEWAY,"AI 生成了重复的题目，请重新生成");
-            return new Item(question,List.copyOf(options),index.intValue(),value(tree.path("rationale"),2500));
+            throw new Problem(HttpStatus.BAD_GATEWAY,"AI 生成了重复的题目，请稍后重新生成");
         } catch(IOException ex) { throw invalid(); }
+    }
+
+    private Item decode(String reply) throws IOException {
+        if(reply.startsWith("```")) {
+            int start=reply.indexOf('\n'),end=reply.lastIndexOf("```");
+            if(start<0||end<=start) throw invalid();
+            reply=reply.substring(start+1,end).strip();
+        }
+        JsonNode tree=json.readTree(reply);
+        if(tree==null||!tree.isObject()||!tree.path("options").isArray()||tree.path("options").size()!=4) throw invalid();
+        var options=new ArrayList<String>();
+        for(var choice:tree.path("options")) options.add(value(choice,800));
+        var index=tree.path("correctIndex");
+        if(!index.isIntegralNumber()||!index.canConvertToInt()||index.intValue()<0||index.intValue()>3||
+            new HashSet<>(options).size()!=4) throw invalid();
+        String question=value(tree.path("question"),1600);
+        return new Item(question,List.copyOf(options),index.intValue(),value(tree.path("rationale"),2500));
     }
 
     private static String value(JsonNode node,int max) {

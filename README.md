@@ -70,7 +70,7 @@ MySQL 模式首次启动生成的师生与学校管理员初始账号在 `instan
 
 ## AI 助学配置
 
-AI 助学的开发阶段、功能清单及回归测试记录见 [AI 助学模块开发日志](AI-LEARNING-CHANGELOG.md)。
+AI 助学的开发阶段、功能清单及回归测试记录见 [AI 助学模块开发日志](AI-LEARNING-CHANGELOG.md) 和 [冲刺二集成验收记录](AI-LEARNING-SPRINT2-ACCEPTANCE.md)。
 
 在本机 `.env` 或运行环境变量中设置 `CAMPUSFLOW_AI_URL`（支持 chat-completions 的完整接口地址）、`CAMPUSFLOW_AI_MODEL`（模型名称）及 `CAMPUSFLOW_AI_KEY`（供应商需要的密钥）。重启后学生可从 AI 助学进入通用问答或教学班问答。密钥只由后端读取。
 

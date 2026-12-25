@@ -98,7 +98,9 @@ final class AiClient {
                 if(response.statusCode()<200||response.statusCode()>=300) throw unavailable();
                 var parsed=json.readTree(response.body());
                 tokens=parsed.path("usage");
-                answer=parsed.path("choices").path(0).path("message").path("content").asText("").strip();
+                var choice=parsed.path("choices").path(0);
+                requireNormalFinish(choice.path("finish_reason").asText(""));
+                answer=choice.path("message").path("content").asText("").strip();
             } else {
                 var response=http.send(call,HttpResponse.BodyHandlers.ofLines());
                 try(var lines=response.body()) {
@@ -106,6 +108,7 @@ final class AiClient {
                     var text=new StringBuilder();
                     var iterator=lines.iterator();
                     boolean completed=false;
+                    String finishReason="";
                     while(iterator.hasNext()) {
                         String line=iterator.next();
                         if(!line.startsWith("data:"))continue;
@@ -117,11 +120,15 @@ final class AiClient {
                         var part=json.readTree(data);
                         if(part.hasNonNull("usage"))tokens=part.path("usage");
                         if(part.hasNonNull("error"))throw unavailable();
-                        String content=part.path("choices").path(0).path("delta").path("content").asText("");
+                        var choice=part.path("choices").path(0);
+                        String reason=choice.path("finish_reason").asText("");
+                        if(!reason.isBlank()&&finishReason.isBlank())finishReason=reason;
+                        String content=choice.path("delta").path("content").asText("");
                         if(!content.isEmpty()) {text.append(content);delta.accept(content);}
                         if(text.length()>24000)throw unavailable();
                     }
                     if(!completed)throw unavailable();
+                    requireNormalFinish(finishReason);
                     answer=text.toString().strip();
                 }
             }
@@ -137,6 +144,13 @@ final class AiClient {
             try {if(reservation!=null)usage.finish(reservation,tokens,success);}
             finally {capacity.release();active.remove(scope);}
         }
+    }
+
+    private static void requireNormalFinish(String reason) {
+        if(reason.isBlank()||"stop".equals(reason))return;
+        if("length".equals(reason))throw new Problem(HttpStatus.BAD_GATEWAY,"AI 回答达到输出上限，请缩小问题范围后重试");
+        if("content_filter".equals(reason))throw new Problem(HttpStatus.BAD_GATEWAY,"AI 未能完成本次回答，请调整问题后重试");
+        throw unavailable();
     }
 
     private static int estimateContent(Object content) {

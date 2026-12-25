@@ -43,6 +43,7 @@ final class AiStudyAnalysis {
                 optionAt(options,row,"selected_index"),optionAt(options,row,"correct_index"),
                 truth(row,"correct"),string(row,"rationale"),string(row,"created")));
         }
+        addTeachingQuizEvidence(section,person,nodes,evidence,clues);
         for(var row:db.list("""
             SELECT id,topic_id,variant_question,variant_options,selected_index,correct_index,correct,rationale,updated
             FROM ai_flip_sessions WHERE section_id=? AND student_id=? AND state='completed'
@@ -113,6 +114,33 @@ final class AiStudyAnalysis {
     private static String optionAt(List<String> options,Map<String,Object> row,String key) {
         int index=((Number)row.get(key)).intValue();
         return index>=0&&index<options.size()?options.get(index):"";
+    }
+
+    /** Teaching-live has its own quiz tables; use them when that module is included in the school schema. */
+    private void addTeachingQuizEvidence(String section,String person,List<AiKnowledge.Node> nodes,
+                                         Map<String,List<Evidence>> evidence,Map<String,List<Clue>> clues) {
+        if(!SchoolSql.declaresTable("lesson_quizzes")||!SchoolSql.declaresTable("lesson_quiz_answers"))return;
+        for(var row:db.list("""
+            SELECT q.id,q.lesson_id,q.question,q.option_a,q.option_b,q.option_c,q.option_d,q.correct_option,q.explanation,
+                a.selected_option,a.is_correct,a.submitted_at
+            FROM lesson_quiz_answers a JOIN lesson_quizzes q ON q.id=a.quiz_id
+            JOIN lessons l ON l.id=q.lesson_id
+            WHERE l.section_id=? AND a.student_id=? AND q.state='closed'
+            """,section,person)) {
+            String question=string(row,"question"),created=string(row,"submitted_at");
+            var matches=match(nodes,question,string(row,"lesson_id"));
+            // A teaching quiz may not specify a knowledge point. Do not assign a grade to ambiguous topics.
+            if(matches.size()!=1) {
+                for(var node:matches)add(clues,node,new Clue("feedback","已完成随堂测验："+question,created));
+                continue;
+            }
+            var options=List.of(string(row,"option_a"),string(row,"option_b"),string(row,"option_c"),string(row,"option_d"));
+            int selected=((Number)row.get("selected_option")).intValue()-1;
+            int correct=((Number)row.get("correct_option")).intValue()-1;
+            if(selected<0||selected>=options.size()||correct<0||correct>=options.size())continue;
+            add(evidence,matches.get(0),new Evidence("classroom",string(row,"id"),question,options.get(selected),options.get(correct),
+                truth(row,"is_correct"),string(row,"explanation"),created));
+        }
     }
 
     private static <T> void add(Map<String,List<T>> map,AiKnowledge.Node node,T item) {

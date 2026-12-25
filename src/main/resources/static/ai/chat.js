@@ -120,6 +120,7 @@ export async function chatView(section, conversationId, refresh) {
         form.elements.question.readOnly = true;
         notice.textContent = 'AI 正在查找资料并思考…';
         let pendingQuestion=null,pendingReply=null;
+        let delivered=false;
         try {
           if (!activeId) activeId = (await post('/ai/conversations',{section:sectionId})).id;
           const emptyState=messages.querySelector('[data-ai-empty]');
@@ -141,17 +142,22 @@ export async function chatView(section, conversationId, refresh) {
               if(atBottom)messages.scrollTop=messages.scrollHeight;
             }
           });
+          delivered=true;
           if (!form.isConnected) return;
           if (activeId !== conversationId) go(route+'/'+encodeURIComponent(activeId));
-          else refresh();
+          else await refresh();
         } catch (error) {
+          if(delivered) {
+            if(form.isConnected)notice.textContent='回答已保存，请刷新页面查看最新记录';
+            return;
+          }
           pendingQuestion?.remove();
           pendingReply?.remove();
           const emptyState=messages.querySelector('[data-ai-empty]');
           if(emptyState)emptyState.hidden=false;
           if (form.isConnected) notice.textContent = error.message || '发送失败，请重试';
         } finally {
-          if (form.isConnected) {
+          if (form.isConnected&&!delivered) {
             button.disabled = !status.configured;
             history.setBusy(false);
             imagePicker.setBusy(false);

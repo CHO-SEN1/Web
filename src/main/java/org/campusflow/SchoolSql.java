@@ -19,6 +19,8 @@ final class SchoolSql {
 
     private SchoolSql() {}
 
+    static boolean declaresTable(String table) { return SCHOOL_TABLES.contains(table.toLowerCase(Locale.ROOT)); }
+
     static String scoped(String sql) {
         String school = Schools.current().id();
         if (school.length() == 1) return sql;
