@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -49,8 +50,10 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/community")
 class Community {
     private static final int PAGE_SIZE = 20;
+    private static final int HOT_DAYS = 7;
     private static final long MAX_IMAGE_BYTES = 8_000_000L;
     private static final Set<String> GENDERS = Set.of("", "male", "female", "other");
+    private static final Set<String> POST_KINDS = Set.of("daily", "help", "lost");
     private static final Map<String, String> REPORT_REASONS = Map.of(
         "spam", "垃圾广告或引流",
         "abuse", "辱骂或人身攻击",
@@ -63,12 +66,17 @@ class Community {
     private static final String POST_SELECT = """
         SELECT p.id,p.user_id,p.body,p.created,p.state,
           cp.nickname,cp.avatar_file_id,
+          COALESCE(m.kind,'daily') AS post_kind,
+          COALESCE(m.resolved,FALSE) AS post_resolved,
+          COALESCE(m.location,'') AS post_location,
+          m.accepted_comment_id AS accepted_comment_id,
           (SELECT COUNT(*) FROM community_likes l WHERE l.post_id=p.id) AS like_count,
           (SELECT COUNT(*) FROM community_comments c WHERE c.post_id=p.id AND c.state='published') AS comment_count,
           CASE WHEN EXISTS(SELECT 1 FROM community_likes l WHERE l.post_id=p.id AND l.user_id=?) THEN TRUE ELSE FALSE END AS liked,
           CASE WHEN EXISTS(SELECT 1 FROM community_favorites f WHERE f.post_id=p.id AND f.user_id=?) THEN TRUE ELSE FALSE END AS favorited,
           CASE WHEN EXISTS(SELECT 1 FROM community_follows f WHERE f.follower_id=? AND f.followee_id=p.user_id) THEN TRUE ELSE FALSE END AS following
         FROM community_posts p JOIN community_profiles cp ON cp.user_id=p.user_id
+        LEFT JOIN community_post_meta m ON m.post_id=p.id
         """;
 
     private final Db db;
@@ -299,20 +307,72 @@ class Community {
 
     @GetMapping("/feed")
     Map<String, Object> feed(HttpServletRequest req, @RequestParam(defaultValue = "all") String scope,
-            @RequestParam(defaultValue = "0") int page) {
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "all") String kind) {
         var actor = access.actor(req);
+        String kindClause = switch (kind) {
+            case "all" -> "";
+            case "daily", "help", "lost" -> " AND COALESCE(m.kind,'daily')='" + kind + "'";
+            default -> throw bad("动态类型筛选无效");
+        };
         Map<String, Object> out;
         if ("all".equals(scope)) {
-            out = postPage(actor.id(), "p.state='published'", List.of(), page);
+            out = postPage(actor.id(), "p.state='published'" + kindClause, List.of(), page);
         } else if ("following".equals(scope)) {
             out = postPage(actor.id(),
-                "p.state='published' AND EXISTS(SELECT 1 FROM community_follows f WHERE f.follower_id=? AND f.followee_id=p.user_id)",
+                "p.state='published' AND EXISTS(SELECT 1 FROM community_follows f WHERE f.follower_id=? AND f.followee_id=p.user_id)" + kindClause,
                 List.of(actor.id()), page);
         } else {
             throw bad("动态范围无效");
         }
         out.put("scope", scope);
+        out.put("kind", kind);
         return out;
+    }
+
+    /** 校园热榜：本校近 7 天发布且当前可见的帖子，按（点赞数 + 评论数）降序，热度相同时新帖优先。 */
+    @GetMapping("/hot")
+    Map<String, Object> hot(HttpServletRequest req) {
+        access.actor(req);
+        LocalDateTime cutoff = Db.now().minusDays(HOT_DAYS);
+        var rows = db.list("""
+            SELECT id,body,created,like_count,comment_count
+            FROM (
+              SELECT p.id,p.body,p.created,
+                (SELECT COUNT(*) FROM community_likes l WHERE l.post_id=p.id) AS like_count,
+                (SELECT COUNT(*) FROM community_comments c WHERE c.post_id=p.id AND c.state='published') AS comment_count
+              FROM community_posts p
+              WHERE p.state='published' AND p.created >= ?
+            ) h
+            ORDER BY (like_count + comment_count) DESC,created DESC,id DESC
+            LIMIT 5
+            """, cutoff);
+        List<Map<String, Object>> posts = new ArrayList<>();
+        int rank = 1;
+        for (var row : rows) {
+            int likeCount = number(row, "like_count"), commentCount = number(row, "comment_count");
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("rank", rank++);
+            item.put("id", string(row, "id"));
+            item.put("excerpt", hotExcerpt(string(row, "body")));
+            item.put("likeCount", likeCount);
+            item.put("commentCount", commentCount);
+            item.put("heat", likeCount + commentCount);
+            item.put("created", row.get("created"));
+            posts.add(item);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("posts", posts);
+        out.put("days", HOT_DAYS);
+        return out;
+    }
+
+    private static String hotExcerpt(String body) {
+        String compact = body == null ? "" : body.replaceAll("\\s+", " ").strip();
+        if (compact.isEmpty()) return "分享了一条图片动态";
+        int chars = compact.codePointCount(0, compact.length());
+        int limit = 72;
+        if (chars <= limit) return compact;
+        return compact.substring(0, compact.offsetByCodePoints(0, limit)) + "…";
     }
 
     private Map<String, Object> postDto(Map<String, Object> row, String viewer, boolean withPreview) {
@@ -322,6 +382,10 @@ class Community {
         out.put("body", string(row, "body"));
         out.put("created", row.get("created"));
         out.put("state", string(row, "state"));
+        out.put("kind", string(row, "post_kind"));
+        out.put("resolved", truth(row, "post_resolved"));
+        out.put("location", string(row, "post_location"));
+        out.put("acceptedCommentId", string(row, "accepted_comment_id"));
         Map<String, Object> author = brief(authorId, string(row, "nickname"), string(row, "avatar_file_id"));
         author.put("gender", string(row, "gender"));
         author.put("bio", string(row, "bio"));
@@ -380,29 +444,42 @@ class Community {
     @Transactional
     Map<String, Object> textPost(HttpServletRequest req, @RequestBody Map<String, Object> input) throws IOException {
         var actor = access.actor(req);
-        return newPost(actor, text(input, "body", 2000), List.of());
+        return newPost(actor, text(input, "body", 2000), List.of(), text(input, "kind", 16), text(input, "location", 120));
     }
 
     @PostMapping(value = "/posts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
     Map<String, Object> mediaPost(HttpServletRequest req, @RequestParam(name = "body", defaultValue = "") String body,
-            @RequestParam(name = "images", required = false) List<MultipartFile> images) throws IOException {
+            @RequestParam(name = "images", required = false) List<MultipartFile> images,
+            @RequestParam(name = "kind", defaultValue = "daily") String kind,
+            @RequestParam(name = "location", defaultValue = "") String location) throws IOException {
         var actor = access.actor(req);
-        return newPost(actor, body, images);
+        return newPost(actor, body, images, kind, location);
     }
 
-    private Map<String, Object> newPost(Access.Actor actor, String rawBody, List<MultipartFile> files) throws IOException {
+    private Map<String, Object> newPost(Access.Actor actor, String rawBody, List<MultipartFile> files,
+            String rawKind, String rawLocation) throws IOException {
         String body = rawBody == null ? "" : rawBody.strip();
         if (body.length() > 2000) throw bad("动态正文最多 2000 个字符");
+        String kind = rawKind == null ? "" : rawKind.strip();
+        if (kind.isEmpty()) kind = "daily";
+        if (!POST_KINDS.contains(kind)) throw bad("帖子类型无效");
+        String location = rawLocation == null ? "" : rawLocation.strip();
+        if (location.length() > 120) throw bad("地点最多 120 个字符");
         List<MultipartFile> uploads = files == null ? List.of()
             : files.stream().filter(file -> file != null && !file.isEmpty()).toList();
         if (uploads.size() > 9) throw bad("每条动态最多上传 9 张图片");
+        if ("help".equals(kind) && body.isEmpty()) throw bad("求助问答需要填写问题描述");
+        if ("lost".equals(kind) && body.isEmpty()) throw bad("失物招领需要填写物品描述");
         if (body.isEmpty() && uploads.isEmpty()) throw bad("写点文字或添加图片后再发布");
+        if ("lost".equals(kind) && location.isEmpty()) throw bad("失物招领请填写丢失或拾到地点");
+        if (!"lost".equals(kind)) location = "";
         profileRow(actor.id());
         List<EncodedImage> encoded = new ArrayList<>();
         for (var file : uploads) encoded.add(encodePostImage(file));
         String id = Db.id();
         db.exec("INSERT INTO community_posts(id,user_id,body) VALUES(?,?,?)", id, actor.id(), body);
+        db.exec("INSERT INTO community_post_meta(post_id,kind,location) VALUES(?,?,?)", id, kind, location);
         Files.createDirectories(postImages);
         int order = 0;
         for (var image : encoded) {
@@ -546,6 +623,64 @@ class Community {
         return Map.of("ok", true);
     }
 
+    @PostMapping("/posts/{id}/resolve")
+    @Transactional
+    Map<String, Object> toggleLostResolved(HttpServletRequest req, @PathVariable String id) {
+        var actor = access.actor(req);
+        var post = db.one("""
+            SELECT p.id,p.user_id,p.state,COALESCE(m.kind,'daily') AS post_kind,COALESCE(m.resolved,FALSE) AS post_resolved
+            FROM community_posts p LEFT JOIN community_post_meta m ON m.post_id=p.id WHERE p.id=?
+            """, id);
+        if (post == null) throw missing();
+        if (!actor.id().equals(string(post, "user_id"))) throw forbidden();
+        if (!"published".equals(string(post, "state"))) throw bad("帖子已删除或下架");
+        if (!"lost".equals(string(post, "post_kind"))) throw bad("只有失物招领帖可以标记找回状态");
+        boolean next = !truth(post, "post_resolved");
+        db.exec("""
+            INSERT INTO community_post_meta(post_id,kind,resolved) VALUES(?,'lost',?)
+            ON DUPLICATE KEY UPDATE resolved=VALUES(resolved),updated=CURRENT_TIMESTAMP
+            """, id, next);
+        return Map.of("resolved", next);
+    }
+
+    @PostMapping("/posts/{id}/accept")
+    @Transactional
+    Map<String, Object> acceptAnswer(HttpServletRequest req, @PathVariable String id, @RequestBody Map<String, Object> input) {
+        var actor = access.actor(req);
+        var post = db.one("""
+            SELECT p.id,p.user_id,p.state,COALESCE(m.kind,'daily') AS post_kind,m.accepted_comment_id AS accepted_comment_id
+            FROM community_posts p LEFT JOIN community_post_meta m ON m.post_id=p.id WHERE p.id=?
+            """, id);
+        if (post == null) throw missing();
+        if (!actor.id().equals(string(post, "user_id"))) throw forbidden();
+        if (!"published".equals(string(post, "state"))) throw bad("帖子已删除或下架");
+        if (!"help".equals(string(post, "post_kind"))) throw bad("只有求助帖可以采纳回答");
+        String commentId = text(input, "commentId", 36);
+        if (commentId.isEmpty()) throw bad("请选择要采纳的回答");
+        var comment = db.one("SELECT id,user_id,state FROM community_comments WHERE id=? AND post_id=?", commentId, id);
+        if (comment == null) throw new Problem(HttpStatus.NOT_FOUND, "回答不存在");
+        if (!"published".equals(string(comment, "state"))) throw bad("该回答已删除或下架，无法采纳");
+        if (actor.id().equals(string(comment, "user_id"))) throw bad("不能采纳自己的回答");
+        String previous = string(post, "accepted_comment_id");
+        boolean cancel = commentId.equals(previous);
+        if (cancel) {
+            db.exec("UPDATE community_post_meta SET accepted_comment_id=NULL,resolved=FALSE,updated=CURRENT_TIMESTAMP WHERE post_id=?", id);
+            db.exec("DELETE FROM community_notifications WHERE kind='accept' AND post_id=? AND comment_id=?", id, commentId);
+        } else {
+            db.exec("UPDATE community_post_meta SET accepted_comment_id=?,resolved=TRUE,updated=CURRENT_TIMESTAMP WHERE post_id=?",
+                commentId, id);
+            if (!previous.isEmpty()) {
+                db.exec("DELETE FROM community_notifications WHERE kind='accept' AND post_id=? AND comment_id=?", id, previous);
+            }
+            db.exec("DELETE FROM community_notifications WHERE kind='accept' AND post_id=? AND comment_id=?", id, commentId);
+            notify(string(comment, "user_id"), actor.id(), "accept", id, commentId, null);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("resolved", !cancel);
+        out.put("acceptedCommentId", cancel ? "" : commentId);
+        return out;
+    }
+
     // ------------------------------------------------------------------ 点赞 / 收藏 / 评论
 
     private void notify(String recipient, String actor, String kind, String postId, String commentId, String messageId) {
@@ -628,6 +763,7 @@ class Community {
         if (!actor.id().equals(string(row, "user_id"))) throw forbidden();
         if (!"published".equals(string(row, "state"))) throw bad("评论已删除或下架");
         db.exec("UPDATE community_comments SET state='deleted',removed_by=?,removed_at=CURRENT_TIMESTAMP WHERE id=?", actor.id(), id);
+        clearAcceptedAnswer(id);
         db.exec("DELETE FROM community_notifications WHERE comment_id=?", id);
         db.exec("""
             UPDATE community_reports SET state='resolved',resolution='deleted',resolved_by=?,resolved_at=CURRENT_TIMESTAMP
@@ -638,6 +774,14 @@ class Community {
     }
 
     private List<Map<String, Object>> commentThreads(String postId, Access.Actor actor) {
+        var post = db.one("""
+            SELECT p.user_id AS post_user_id,p.state AS post_state,COALESCE(m.kind,'daily') AS post_kind,
+              m.accepted_comment_id AS accepted_comment_id
+            FROM community_posts p LEFT JOIN community_post_meta m ON m.post_id=p.id WHERE p.id=?
+            """, postId);
+        String acceptedId = post == null ? "" : string(post, "accepted_comment_id");
+        boolean canAccept = post != null && actor.id().equals(string(post, "post_user_id"))
+            && "help".equals(string(post, "post_kind")) && "published".equals(string(post, "post_state"));
         var rows = db.list("""
             SELECT c.id,c.post_id,c.user_id,c.parent_id,c.reply_to_user,c.body,c.state,c.created,
               cp.nickname,cp.avatar_file_id,ru.nickname AS reply_nickname
@@ -650,27 +794,35 @@ class Community {
         for (var row : rows) {
             if (row.get("parent_id") == null) {
                 String commentId = string(row, "id");
-                roots.put(commentId, commentDto(row, actor));
+                roots.put(commentId, commentDto(row, actor, acceptedId, canAccept));
                 replies.put(commentId, new ArrayList<>());
             }
         }
         for (var row : rows) {
             String parentId = string(row, "parent_id");
-            if (!parentId.isEmpty() && roots.containsKey(parentId)) replies.get(parentId).add(commentDto(row, actor));
+            if (!parentId.isEmpty() && roots.containsKey(parentId)) replies.get(parentId).add(commentDto(row, actor, acceptedId, canAccept));
         }
         List<Map<String, Object>> result = new ArrayList<>();
+        Map<String, Object> acceptedThread = null;
         for (var entry : roots.entrySet()) {
-            entry.getValue().put("replies", replies.get(entry.getKey()));
+            var threadReplies = replies.get(entry.getKey());
+            // 最佳回答若是楼中楼回复，也把对应回复移到该楼顶部；其所在主题移到评论区最前。
+            threadReplies.sort((a, b) -> Boolean.compare(truth(b, "accepted"), truth(a, "accepted")));
+            entry.getValue().put("replies", threadReplies);
             result.add(entry.getValue());
+            if (string(entry.getValue(), "id").equals(acceptedId)) acceptedThread = entry.getValue();
+            for (var reply : threadReplies) if (string(reply, "id").equals(acceptedId)) acceptedThread = entry.getValue();
         }
+        if (acceptedThread != null) { result.remove(acceptedThread); result.add(0, acceptedThread); }
         return result;
     }
 
-    private Map<String, Object> commentDto(Map<String, Object> row, Access.Actor actor) {
+    private Map<String, Object> commentDto(Map<String, Object> row, Access.Actor actor, String acceptedId, boolean canAccept) {
         String state = string(row, "state"), authorId = string(row, "user_id");
+        String commentId = string(row, "id");
         boolean admin = actor.is("admin"), own = actor.id().equals(authorId);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", string(row, "id"));
+        out.put("id", commentId);
         out.put("author", brief(authorId, string(row, "nickname"), string(row, "avatar_file_id")));
         out.put("body", state.equals("published") || admin ? string(row, "body") : "");
         out.put("state", state);
@@ -686,6 +838,8 @@ class Community {
         out.put("isOwner", own);
         out.put("canDelete", own && "published".equals(state));
         out.put("canReport", !own && "published".equals(state));
+        out.put("accepted", commentId.equals(acceptedId));
+        out.put("canAccept", canAccept && !own && "published".equals(state));
         return out;
     }
 
@@ -904,12 +1058,13 @@ class Community {
                 case "favorite" -> "有人收藏了你的帖子";
                 case "comment" -> nickname + " 评论了你的帖子";
                 case "reply" -> nickname + " 回复了你的评论";
+                case "accept" -> nickname + " 采纳了你的回答";
                 case "follow" -> nickname + " 关注了你";
                 case "message" -> nickname + " 给你发了一条私信";
                 default -> nickname + " 与你互动了";
             };
             String preview = switch (kind) {
-                case "comment", "reply" -> string(row, "comment_body");
+                case "comment", "reply", "accept" -> string(row, "comment_body");
                 case "message" -> string(row, "message_body");
                 default -> "";
             };
@@ -1094,6 +1249,7 @@ class Community {
                 var comment = db.one("SELECT id,post_id,state FROM community_comments WHERE id=?", targetId);
                 if (comment == null || !"published".equals(string(comment, "state"))) throw bad("内容已删除或下架，可直接驳回该举报");
                 db.exec("UPDATE community_comments SET state='removed',removed_by=?,removed_at=CURRENT_TIMESTAMP WHERE id=?", admin.id(), targetId);
+                clearAcceptedAnswer(targetId);
                 db.exec("DELETE FROM community_notifications WHERE comment_id=?", targetId);
                 handled = db.exec("""
                     UPDATE community_reports SET state='resolved',resolution='removed',resolved_by=?,resolved_at=CURRENT_TIMESTAMP
@@ -1107,5 +1263,13 @@ class Community {
         out.put("action", action);
         out.put("resolved", handled);
         return out;
+    }
+
+    private void clearAcceptedAnswer(String commentId) {
+        db.exec("""
+            UPDATE community_post_meta SET accepted_comment_id=NULL,resolved=FALSE,updated=CURRENT_TIMESTAMP
+            WHERE accepted_comment_id=?
+            """, commentId);
+        db.exec("DELETE FROM community_notifications WHERE kind='accept' AND comment_id=?", commentId);
     }
 }

@@ -511,3 +511,15 @@ CREATE TABLE IF NOT EXISTS lesson_quiz_answers (
  FOREIGN KEY(quiz_id) REFERENCES lesson_quizzes(id) ON DELETE CASCADE,
  FOREIGN KEY(student_id) REFERENCES people(id)
 );
+
+-- 校园互助站：普通动态可以没有这一行，按 daily 处理；已有数据无需迁移。
+CREATE TABLE IF NOT EXISTS community_post_meta (
+ post_id VARCHAR(36) PRIMARY KEY,
+ kind VARCHAR(16) NOT NULL DEFAULT 'daily',
+ resolved BOOLEAN NOT NULL DEFAULT FALSE,
+ location VARCHAR(120) NOT NULL DEFAULT '',
+ accepted_comment_id VARCHAR(36),
+ updated TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(post_id) REFERENCES community_posts(id),
+ FOREIGN KEY(accepted_comment_id) REFERENCES community_comments(id)
+);

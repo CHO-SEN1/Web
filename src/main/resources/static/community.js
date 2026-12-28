@@ -6,6 +6,18 @@ const REASONS = [['spam', '垃圾广告或引流'], ['abuse', '辱骂或人身�
 const RESOLUTION = { removed: '已下架违规内容', dismissed: '已驳回举报', deleted: '作者已删除内容' };
 const TARGET_STATE = { published: '正常展示', deleted: '作者已删除', removed: '已下架' };
 const TONES = ['sage', 'ochre', 'blue', 'rose', 'teal'];
+const KINDS = [['daily', '日常分享'], ['help', '求助问答'], ['lost', '失物招领']];
+const KIND_LABEL = { daily: '日常分享', help: '求助问答', lost: '失物招领' };
+const KIND_PLACEHOLDER = {
+  daily: '分享你的校园新鲜事…',
+  help: '说说你遇到了什么问题，需要哪方面的帮助…',
+  lost: '描述一下物品特征，以及丢失或拾到的经过…'
+};
+const KIND_HINT = {
+  daily: '分享校园里的新鲜事，最多添加 9 张图片。',
+  help: '把问题描述清楚，更容易得到有帮助的回答；有帮助的回答可以采纳为最佳回答。',
+  lost: '写清物品特征和地点，找回或归还后可以标记「已找回」。'
+};
 const uid = () => session.user?.id || '';
 
 function toneOf(value) {
@@ -96,15 +108,6 @@ function miniStats(profile) {
   </div>`;
 }
 
-function meCard(me) {
-  return `<section class="panel cm-me-card">
-    <div class="cm-me-top">${avatar(me, 'lg', true)}<div><small>我的社区身份</small><h2>${h(me.nickname)}</h2></div></div>
-    <p class="cm-bio">${h(me.bio || '还没有填写简介，向大家介绍一下自己吧。')}</p>
-    ${miniStats(me)}
-    <div class="actions cm-me-actions">${aBtn('我的主页', '#community/user/' + p(me.id), 'secondary small')}${btn('编辑资料', 'primary small', 'button', 'data-cm-edit-profile')}</div>
-  </section>`;
-}
-
 function sideProfile(profile) {
   const actions = profile.isSelf
     ? `${aBtn('我的主页', '#community/user/' + p(profile.id), 'secondary small')}${btn('编辑资料', 'primary small', 'button', 'data-cm-edit-profile')}`
@@ -125,6 +128,30 @@ function tipsCard() {
   </ul>`);
 }
 
+function hotCard(posts) {
+  const list = posts.length
+    ? `<ol class="cm-hot-list">${posts.map(item => `<li>
+        <a class="cm-hot-item" href="#community/post/${h(item.id)}" aria-label="校园热榜第 ${item.rank} 名：${h(item.excerpt)}">
+          <span class="cm-hot-rank rank-${item.rank}">${item.rank}</span>
+          <span class="cm-hot-copy">
+            <span class="cm-hot-excerpt">${h(item.excerpt)}</span>
+            <span class="cm-hot-meta"><span>赞 ${item.likeCount}</span><span>评 ${item.commentCount}</span><b>互动 ${item.heat}</b></span>
+          </span>
+        </a>
+      </li>`).join('')}</ol>`
+    : `<div class="cm-hot-empty">最近 7 天暂无帖子</div>`;
+  return `<section class="panel cm-hot-card">
+    <header class="cm-hot-head"><div><h2>校园热榜</h2><p>本校近 7 天热门帖子</p></div><span class="cm-hot-badge">近 7 天</span></header>
+    ${list}
+  </section>`;
+}
+
+function kindFilterTabs(active) {
+  const items = [['all', '全部'], ['help', '求助问答'], ['lost', '失物招领']];
+  return `<nav class="cm-kind-filter" aria-label="动态分类筛选">${items.map(([key, label]) =>
+    `<a href="${key === 'all' ? '#community' : '#community/' + key}" ${active === key ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+}
+
 function followText(style, result) {
   if (result.following) return '已关注';
   if (style === 'chat') return result.followedBy ? '回关并解锁聊天' : '关注 TA';
@@ -141,6 +168,15 @@ function postCard(post, options = {}) {
   const author = post.author;
   const stateNote = post.state === 'deleted' ? `<div class="callout bad cm-state-note">该动态已被作者删除。</div>`
     : post.state === 'removed' ? `<div class="callout bad cm-state-note">该动态已被学校管理员下架。</div>` : '';
+  const kind = post.kind || 'daily';
+  const structured = kind === 'help' || kind === 'lost';
+  const statusLabel = post.resolved ? (kind === 'lost' ? '已找回' : '已解决') : (kind === 'lost' ? '寻找中' : '求助中');
+  const kindRow = structured ? `<div class="cm-post-kind-row">
+    <a class="cm-kind-chip cm-kind-${kind}" href="#community/${kind}">${KIND_LABEL[kind]}</a>
+    <span class="cm-kind-status ${post.resolved ? 'is-done' : ''}">${statusLabel}</span>
+    ${kind === 'lost' && post.location ? `<span class="cm-post-location">${icon('pin')}${h(post.location)}</span>` : ''}
+    ${post.isOwner && kind === 'lost' ? `<button type="button" class="cm-kind-toggle" data-cm-lost-toggle="${h(post.id)}">${post.resolved ? '重新开启寻找' : '标记已找回'}</button>` : ''}
+  </div>` : '';
   const images = post.images?.length ? `<div class="cm-images ${imageClass(post.images.length)}">${post.images.map(img =>
     `<button type="button" class="cm-img" data-cm-image="${h(img.url)}" aria-label="查看大图"><img src="${h(img.url)}" alt="动态配图" loading="lazy"></button>`).join('')}</div>` : '';
   const preview = !detail && active && post.commentCount > 0
@@ -176,6 +212,7 @@ function postCard(post, options = {}) {
       ${!post.isOwner ? followButton({ ...author, following: post.following, followedBy: false }, 'inline', 'cm-post-follow') : ''}
     </header>
     ${stateNote}
+    ${kindRow}
     ${post.body ? `<p class="cm-post-body prose">${h(post.body)}</p>` : ''}
     ${images}
     ${preview}
@@ -185,12 +222,23 @@ function postCard(post, options = {}) {
 
 // ------------------------------------------------------------------ 动态列表（全部 / 关注）
 
-function composer(me) {
+function composer(me, initialKind = 'daily') {
+  const kind = KINDS.some(([value]) => value === initialKind) ? initialKind : 'daily';
   return `<section class="panel cm-composer">
     <form data-cm-post-form novalidate>
+      <div class="cm-kind-picker" role="group" aria-label="发布类型">
+        ${KINDS.map(([value, label]) => `<button type="button" class="cm-kind-pick ${value === kind ? 'is-active' : ''}" data-cm-kind-pick="${value}" aria-pressed="${value === kind}">${label}</button>`).join('')}
+      </div>
       <div class="cm-composer-top">
         ${avatar(me, 'md', true)}
-        <textarea name="body" rows="3" maxlength="2000" placeholder="分享你的校园新鲜事…" aria-label="动态正文"></textarea>
+        <textarea name="body" rows="3" maxlength="2000" placeholder="${h(KIND_PLACEHOLDER[kind])}" aria-label="动态正文"></textarea>
+      </div>
+      <div class="cm-kind-extra">
+        <p class="cm-kind-hint" data-cm-kind-hint>${h(KIND_HINT[kind])}</p>
+        <label class="field cm-location-field" data-cm-lost-fields ${kind === 'lost' ? '' : 'hidden'}>
+          <span>丢失 / 拾到地点</span>
+          <input type="text" name="location" maxlength="120" placeholder="例如：图书馆三楼自习区 / 二食堂门口" autocomplete="off">
+        </label>
       </div>
       <div class="cm-previews" data-cm-previews hidden></div>
       <div class="cm-composer-bar">
@@ -204,21 +252,37 @@ function composer(me) {
   </section>`;
 }
 
-async function feedView(scope, route) {
-  const [me, data] = await Promise.all([api('/community/profile'), api('/community/feed?scope=' + p(scope) + '&page=0')]);
+async function feedView(scope, route, kindFilter = 'all') {
   const following = scope === 'following';
+  const activeKind = scope === 'all' && (kindFilter === 'help' || kindFilter === 'lost') ? kindFilter : 'all';
+  const feedQuery = pageNo => '/community/feed?scope=' + p(scope) + '&page=' + pageNo + (activeKind === 'all' ? '' : '&kind=' + p(activeKind));
+  const [me, data, hot] = await Promise.all([
+    api('/community/profile'),
+    api(feedQuery(0)),
+    following ? Promise.resolve(null) : api('/community/hot')
+  ]);
   const posts = data.posts || [];
   const active = following ? 'following' : 'feed';
-  const heading = following ? '关注动态' : '全部动态';
-  const description = following ? '这里只展示你关注的社区成员发布的动态。' : '看看本校的同学们都在分享什么，给喜欢的动态点个赞吧。';
+  const heading = following ? '关注动态' : activeKind === 'help' ? '求助问答' : activeKind === 'lost' ? '失物招领' : '全部动态';
+  const description = following ? '这里只展示你关注的社区成员发布的动态。'
+    : activeKind === 'help' ? '遇到学习或生活上的问题？把问题说清楚，让同学和老师帮你出主意；有帮助的回答可以被采纳为最佳回答。'
+    : activeKind === 'lost' ? '丢了东西别着急，捡到物品也可以在这里发布。写清地点和物品特征，找回后可以标记「已找回」。'
+    : '看看本校的同学们都在分享什么，给喜欢的动态点个赞吧。';
   const emptyText = following
     ? empty('关注动态还是空的', '去「全部动态」认识新同学，关注后就能在这里看到他们的分享。', aBtn('去全部动态', '#community', 'secondary'))
+    : activeKind === 'help' ? empty('还没有求助问答', '遇到问题？在发帖区选择「求助问答」，发出第一条求助吧。')
+    : activeKind === 'lost' ? empty('还没有失物招领', '丢了东西或捡到物品？在发帖区选择「失物招领」发布一则启事吧。')
     : empty('还没有动态', '来发布第一条校园动态吧。');
   const more = data.hasMore ? `<div class="cm-more"><button type="button" class="button secondary" data-cm-feed-more data-next="1">加载更多动态</button></div>` : '';
-  const html = pageFrame(active, `${title(heading, description)}<div class="cm-layout">
-    <div class="cm-main">${composer(me)}<div class="cm-feed" data-feed-list>${posts.map(post => postCard(post)).join('')}</div><div data-feed-empty ${posts.length ? 'hidden' : ''}>${emptyText}</div>${more}</div>
-    <aside class="cm-side">${meCard(me)}${tipsCard()}</aside>
-  </div>`);
+  const filters = scope === 'all' ? kindFilterTabs(activeKind) : '';
+  const initialKind = activeKind === 'help' || activeKind === 'lost' ? activeKind : 'daily';
+  const feedHtml = `${filters}${composer(me, initialKind)}<div class="cm-feed" data-feed-list>${posts.map(post => postCard(post)).join('')}</div><div data-feed-empty ${posts.length ? 'hidden' : ''}>${emptyText}</div>${more}`;
+  const html = following
+    ? pageFrame(active, `<div class="cm-narrow">${title(heading, description)}${feedHtml}</div>`)
+    : pageFrame(active, `${title(heading, description)}<div class="cm-layout">
+        <div class="cm-main">${feedHtml}</div>
+        <aside class="cm-side">${hotCard(hot?.posts || [])}${tipsCard()}</aside>
+      </div>`);
   return {
     caption: '校园社区 · ' + heading,
     html,
@@ -226,9 +290,9 @@ async function feedView(scope, route) {
       const page = root.querySelector('.cm-page');
       if (!page) return;
       bindActions(page, route, { me });
-      bindComposer(page, route, { files: [] });
+      bindComposer(page, route, { files: [], kind: initialKind, filter: activeKind });
       wireLoadMore(page, '[data-cm-feed-more]', '[data-feed-list]', '[data-feed-empty]',
-        pageNo => api('/community/feed?scope=' + p(scope) + '&page=' + pageNo));
+        pageNo => api(feedQuery(pageNo)));
     }
   };
 }
@@ -246,6 +310,21 @@ function bindComposer(page, route, state) {
     previews.hidden = state.files.length === 0;
     hint.textContent = state.files.length ? `已选 ${state.files.length}/9 张` : '最多 9 张图片';
   };
+  const setKind = kind => {
+    state.kind = kind;
+    form.dataset.kind = kind;
+    for (const button of form.querySelectorAll('[data-cm-kind-pick]')) {
+      const on = button.dataset.cmKindPick === kind;
+      button.classList.toggle('is-active', on);
+      button.setAttribute('aria-pressed', String(on));
+    }
+    form.elements.body.placeholder = KIND_PLACEHOLDER[kind] || KIND_PLACEHOLDER.daily;
+    const kindHint = form.querySelector('[data-cm-kind-hint]');
+    if (kindHint) kindHint.textContent = KIND_HINT[kind] || KIND_HINT.daily;
+    const lostFields = form.querySelector('[data-cm-lost-fields]');
+    if (lostFields) lostFields.hidden = kind !== 'lost';
+  };
+  setKind(KINDS.some(([value]) => value === state.kind) ? state.kind : 'daily');
   form.addEventListener('change', event => {
     if (event.target !== input) return;
     errorLine.textContent = '';
@@ -259,6 +338,12 @@ function bindComposer(page, route, state) {
     render();
   });
   form.addEventListener('click', event => {
+    const pick = event.target.closest('[data-cm-kind-pick]');
+    if (pick) {
+      setKind(pick.dataset.cmKindPick);
+      errorLine.textContent = '';
+      return;
+    }
     const remove = event.target.closest('[data-cm-unpick]');
     if (!remove) return;
     const index = Number(remove.dataset.cmUnpick);
@@ -273,19 +358,35 @@ function bindComposer(page, route, state) {
     if (form.dataset.busy === 'true') return;
     errorLine.textContent = '';
     const text = form.elements.body.value.trim();
+    const kind = state.kind || 'daily';
+    const locationField = form.elements.location;
+    const locationValue = locationField ? locationField.value.trim() : '';
+    if ((kind === 'help' || kind === 'lost') && !text) {
+      errorLine.textContent = kind === 'help' ? '求助问答需要填写问题描述' : '失物招领需要填写物品描述';
+      form.elements.body.focus();
+      return;
+    }
     if (!text && !state.files.length) { errorLine.textContent = '写点文字或添加图片后再发布'; return; }
+    if (kind === 'lost' && !locationValue) {
+      errorLine.textContent = '失物招领请填写丢失或拾到地点';
+      locationField?.focus();
+      return;
+    }
     form.dataset.busy = 'true';
     const submit = form.querySelector('button[type=submit]');
     if (submit) submit.disabled = true;
     const data = new FormData();
     data.append('body', text);
+    data.append('kind', kind);
+    if (kind === 'lost') data.append('location', locationValue);
     state.files.forEach(entry => data.append('images', entry.file));
     try {
       await api('/community/posts', { body: data });
       state.files.forEach(entry => URL.revokeObjectURL(entry.url));
       state.files.length = 0;
-      toast('动态已发布');
-      await route();
+      toast(kind === 'daily' ? '动态已发布' : KIND_LABEL[kind] + '已发布');
+      if (state.filter && state.filter !== 'all' && state.filter !== kind) location.hash = '#community';
+      else await route();
     } catch (err) {
       errorLine.textContent = err.message;
     } finally {
@@ -441,6 +542,32 @@ function bindActions(page, route, ctx = {}) {
         }, '确认删除');
         return;
       }
+      const accept = hit('[data-cm-accept]');
+      if (accept) {
+        accept.disabled = true;
+        try {
+          const result = await post('/community/posts/' + p(accept.dataset.postId) + '/accept', { commentId: accept.dataset.cmAccept });
+          toast(result.resolved ? '已采纳为最佳回答' : '已取消采纳');
+          await route({ keepScroll: window.scrollY });
+        } catch (err) {
+          toast(err.message, 'error');
+          accept.disabled = false;
+        }
+        return;
+      }
+      const lostToggle = hit('[data-cm-lost-toggle]');
+      if (lostToggle) {
+        lostToggle.disabled = true;
+        try {
+          const result = await post('/community/posts/' + p(lostToggle.dataset.cmLostToggle) + '/resolve');
+          toast(result.resolved ? '已标记为已找回' : '已重新开启寻找');
+          await route({ keepScroll: window.scrollY });
+        } catch (err) {
+          toast(err.message, 'error');
+          lostToggle.disabled = false;
+        }
+        return;
+      }
       const removeComment = hit('[data-cm-delete-comment]');
       if (removeComment) {
         const id = removeComment.dataset.cmDeleteComment;
@@ -561,20 +688,22 @@ function commentItem(comment, postId, isReply) {
   const state = comment.state;
   const admin = session.user.role === 'admin';
   const showBody = state === 'published' || admin;
+  const accepted = comment.accepted === true && state === 'published';
   const replyPrefix = comment.replyTo && isReply ? `<a class="cm-reply-to" href="#community/user/${p(comment.replyTo.id)}">@${h(comment.replyTo.nickname)}</a> ` : '';
   const body = showBody
     ? `<p class="cm-comment-body prose">${replyPrefix}${h(comment.body)}</p>`
     : `<p class="cm-comment-missing">${state === 'removed' ? '该评论已被学校管理员下架。' : '该评论已删除。'}</p>`;
   const controls = state === 'published' ? `<div class="cm-comment-actions">
+    ${comment.canAccept ? `<button type="button" class="cm-mini-action cm-accept-toggle ${accepted ? 'is-on' : ''}" data-cm-accept="${h(comment.id)}" data-post-id="${h(postId)}" aria-pressed="${accepted}">${accepted ? '取消采纳' : '采纳回答'}</button>` : ''}
     <button type="button" class="cm-mini-action" data-cm-reply="${h(comment.id)}" data-reply-name="${h(comment.author.nickname)}" data-post-id="${h(postId)}">回复</button>
     ${comment.canDelete ? `<button type="button" class="cm-mini-action cm-danger" data-cm-delete-comment="${h(comment.id)}">删除</button>` : ''}
     ${comment.canReport ? `<button type="button" class="cm-mini-action" data-cm-report="comment" data-target="${h(comment.id)}">举报</button>` : ''}
   </div>` : '';
   const replies = !isReply && comment.replies?.length ? `<div class="cm-replies">${comment.replies.map(item => commentItem(item, postId, true)).join('')}</div>` : '';
-  return `<div class="cm-comment ${isReply ? 'cm-reply' : ''} ${state !== 'published' ? 'is-missing' : ''}" id="comment-${h(comment.id)}">
+  return `<div class="cm-comment ${isReply ? 'cm-reply' : ''} ${state !== 'published' ? 'is-missing' : ''} ${accepted ? 'is-accepted' : ''}" id="comment-${h(comment.id)}">
     ${avatar(comment.author, 'sm', true)}
     <div class="cm-comment-main">
-      <div class="cm-comment-head"><a class="cm-comment-name" href="#community/user/${p(comment.author.id)}"><b>${h(comment.author.nickname)}</b></a>${state !== 'published' ? badge(state === 'removed' ? '已下架' : '已删除', 'amber') : ''}<small title="${h(fullTime(comment.created))}">${h(when(comment.created))}</small></div>
+      <div class="cm-comment-head"><a class="cm-comment-name" href="#community/user/${p(comment.author.id)}"><b>${h(comment.author.nickname)}</b></a>${accepted ? '<span class="cm-best-badge">最佳回答</span>' : ''}${state !== 'published' ? badge(state === 'removed' ? '已下架' : '已删除', 'amber') : ''}<small title="${h(fullTime(comment.created))}">${h(when(comment.created))}</small></div>
       ${body}${controls}
     </div>
     ${replies}
@@ -583,24 +712,33 @@ function commentItem(comment, postId, isReply) {
 
 function buildPostView(data, authorProfile, postId, rest, route) {
   const post = data.post;
+  const kind = post.kind || 'daily';
+  const isHelp = kind === 'help';
   const anchor = rest[2] === 'comment' ? rest[3] : (rest[2] === 'comments' ? 'comments' : '');
   const threads = data.comments || [];
   const active = '';
+  const commentLabel = isHelp ? '回答' : '评论';
+  const commentPlaceholder = isHelp ? '写下你的回答，帮助同学解决问题…'
+    : kind === 'lost' ? '提供线索，或补充失物招领信息…' : '写下你的评论，和大家友善交流…';
+  const backHref = kind === 'help' ? '#community/help' : kind === 'lost' ? '#community/lost' : '#community';
+  const backLabel = kind === 'help' ? '返回求助问答' : kind === 'lost' ? '返回失物招领' : '返回全部动态';
   const composerHtml = post.state === 'published'
     ? `<form class="cm-comment-form" data-cm-comment-form novalidate>
-        <textarea name="body" rows="3" maxlength="1000" placeholder="写下你的评论，和大家友善交流…" aria-label="评论内容" data-cm-comment-input></textarea>
-        <div class="cm-comment-bar"><p class="form-error" role="alert" data-form-error></p><button type="submit" class="button primary">发表评论</button></div>
+        <textarea name="body" rows="3" maxlength="1000" placeholder="${h(commentPlaceholder)}" aria-label="${commentLabel}内容" data-cm-comment-input></textarea>
+        <div class="cm-comment-bar"><p class="form-error" role="alert" data-form-error></p><button type="submit" class="button primary">发表${commentLabel}</button></div>
       </form>`
     : `<div class="callout bad">该动态当前不可评论。</div>`;
   const commentList = threads.length
     ? `<div class="cm-comment-list">${threads.map(comment => commentItem(comment, postId, false)).join('')}</div>`
+    : isHelp ? empty('还没有回答', post.state === 'published' ? '知道答案？来帮助这位同学吧。' : '')
     : empty('还没有评论', post.state === 'published' ? '来留下第一条友善的评论吧。' : '');
+  const answerHint = isHelp ? `<span class="cm-answer-hint">${post.resolved ? '已采纳最佳回答' : post.isOwner ? '有帮助的回答可以采纳为最佳回答' : '来帮同学出出主意吧'}</span>` : '';
   const html = pageFrame(active, `<div class="cm-layout">
     <div class="cm-main">
-      <a class="back" href="#community">${icon('back')} 返回全部动态</a>
+      <a class="back" href="${backHref}">${icon('back')} ${backLabel}</a>
       ${postCard(post, { detail: true })}
       <section class="panel cm-comments" id="comments">
-        <header class="panel-head"><h2>评论 <span class="cm-count-pill">${post.commentCount}</span></h2></header>
+        <header class="panel-head"><h2>${commentLabel} <span class="cm-count-pill">${post.commentCount}</span></h2>${answerHint}</header>
         ${composerHtml}${commentList}
       </section>
     </div>
@@ -683,7 +821,7 @@ async function profileView(id, route) {
       <div class="cm-profile-main">
         <div class="cm-profile-avatar">${avatar(profile, 'xl', false)}</div>
         <div class="cm-profile-copy">
-          <div class="cm-profile-name"><h2>${h(profile.nickname)}</h2>${gender}${!isSelf ? `<span class="cm-relation ${profile.mutual ? 'is-mutual' : (profile.following || profile.followedBy) ? 'is-following' : ''}" data-cm-relation="${h(profile.id)}">${h(relationText(profile))}</span>` : badge('我的社区主页', 'mint')}</div>
+          <div class="cm-profile-name"><h2>${h(profile.nickname)}</h2>${gender}${!isSelf ? `<span class="cm-relation ${profile.mutual ? 'is-mutual' : (profile.following || profile.followedBy) ? 'is-following' : ''}" data-cm-relation="${h(profile.id)}">${h(relationText(profile))}</span>` : badge('我的社区身份', 'mint')}</div>
           <p class="cm-profile-bio">${h(profile.bio || (isSelf ? '还没有填写个人简介，点击「编辑资料」完善你的社区名片。' : '这位同学还没有填写个人简介。'))}</p>
         </div>
         <div class="cm-profile-actions">${actions}</div>
@@ -799,7 +937,7 @@ function noticeRow(n) {
 }
 
 async function noticesView(route) {
-  const [list, me] = await Promise.all([api('/community/notifications'), api('/community/profile')]);
+  const list = await api('/community/notifications');
   const unseen = list.filter(n => !n.seen).length;
   const action = unseen ? btn('全部标为已读', 'secondary', 'button', 'data-cm-read-all') : '';
   const body = list.length
@@ -807,15 +945,15 @@ async function noticesView(route) {
     : empty('还没有消息提醒', '当有人赞了你的帖子、评论、收藏、关注你或给你发私信时，会在这里提醒你。');
   return {
     caption: '校园社区 · 消息提醒',
-    html: pageFrame('notices', `<div class="cm-layout"><div class="cm-main">${title('消息提醒', unseen ? `还有 ${unseen} 条未读提醒。点击任意提醒即可回到帖子、评论、主页或私信会话。` : '所有提醒都已读。点击任意提醒可直达对应内容。', action)}${body}</div><aside class="cm-side">${meCard(me)}${tipsCard()}</aside></div>`),
-    mount: () => { const page = root.querySelector('.cm-page'); if (page) bindActions(page, route, { me }); }
+    html: pageFrame('notices', `<div class="cm-narrow">${title('消息提醒', unseen ? `还有 ${unseen} 条未读提醒。点击任意提醒即可回到帖子、评论、主页或私信会话。` : '所有提醒都已读。点击任意提醒可直达对应内容。', action)}${body}</div>`),
+    mount: () => { const page = root.querySelector('.cm-page'); if (page) bindActions(page, route, {}); }
   };
 }
 
 // ------------------------------------------------------------------ 私信
 
 async function messagesView(route) {
-  const [conversations, me] = await Promise.all([api('/community/conversations'), api('/community/profile')]);
+  const conversations = await api('/community/conversations');
   const rows = conversations.map(item => {
     const user = item.user;
     return `<a class="cm-conv ${item.unread ? 'is-unread' : ''}" href="#community/messages/${p(user.id)}">
@@ -830,8 +968,8 @@ async function messagesView(route) {
   const body = conversations.length ? `<section class="panel cm-conv-panel">${rows}</section>` : empty('暂无私信', '在社区主页点击「私信」，可以先给对方发一条打招呼消息。', aBtn('去社区逛逛', '#community', 'secondary'));
   return {
     caption: '校园社区 · 私信',
-    html: pageFrame('messages', `<div class="cm-layout"><div class="cm-main">${title('私信', '互相关注后可以连续交流；尚未互关时，可以先发送一条文字消息打招呼。', aBtn('消息提醒', '#community/notices', 'secondary small'))}${body}</div><aside class="cm-side">${meCard(me)}${tipsCard()}</aside></div>`),
-    mount: () => { const page = root.querySelector('.cm-page'); if (page) bindActions(page, route, { me }); }
+    html: pageFrame('messages', `<div class="cm-narrow">${title('私信', '互相关注后可以连续交流；尚未互关时，可以先发送一条文字消息打招呼。', aBtn('消息提醒', '#community/notices', 'secondary small'))}${body}</div>`),
+    mount: () => { const page = root.querySelector('.cm-page'); if (page) bindActions(page, route, {}); }
   };
 }
 
@@ -987,6 +1125,7 @@ export async function communityView(path, route) {
   const rest = path.split('/').slice(1).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
   const head = rest[0] || '';
   if (!head || head === 'feed' || head === 'all') return feedView('all', route);
+  if (head === 'help' || head === 'lost') return feedView('all', route, head);
   if (head === 'following') return feedView('following', route);
   if (head === 'notices') return noticesView(route);
   if (head === 'messages') return rest[1] ? chatView(rest[1], route) : messagesView(route);
