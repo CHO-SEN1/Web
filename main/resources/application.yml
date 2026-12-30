@@ -1,0 +1,63 @@
+server:
+  address: ${CAMPUSFLOW_BIND:127.0.0.1}
+  port: ${CAMPUSFLOW_PORT:8086}
+  error:
+    include-message: never
+  servlet:
+    session:
+      timeout: 12h
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${CAMPUSFLOW_SECURE_COOKIES:false}
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  jackson:
+    time-zone: Asia/Shanghai
+  datasource:
+    url: ${CAMPUSFLOW_DB_URL:jdbc:mysql://127.0.0.1:3306/campusflow?characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
+    username: ${CAMPUSFLOW_DB_USER:campusflow}
+    password: ${CAMPUSFLOW_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 8
+  sql:
+    init:
+      mode: never
+      encoding: UTF-8
+  servlet:
+    multipart:
+      max-file-size: 32MB
+      max-request-size: 34MB
+  mail:
+    host: ${CAMPUSFLOW_SMTP_HOST:smtp.qq.com}
+    port: ${CAMPUSFLOW_SMTP_PORT:465}
+    username: ${CAMPUSFLOW_SMTP_USER:}
+    password: ${CAMPUSFLOW_SMTP_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      "[mail.smtp.auth]": true
+      "[mail.smtp.ssl.enable]": ${CAMPUSFLOW_SMTP_SSL:true}
+      "[mail.smtp.ssl.checkserveridentity]": true
+      "[mail.smtp.starttls.enable]": ${CAMPUSFLOW_SMTP_STARTTLS:false}
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 8000
+      "[mail.smtp.writetimeout]": 8000
+campusflow:
+  storage: ${CAMPUSFLOW_STORAGE:instance/live}
+  platform-password: ${CAMPUSFLOW_PLATFORM_PASSWORD:}
+  school-contact-email: ${CAMPUSFLOW_SCHOOL_CONTACT_EMAIL:${spring.mail.username}}
+  platform-contact-email: ${CAMPUSFLOW_PLATFORM_CONTACT_EMAIL:${campusflow.school-contact-email}}
+  demo: false
+---
+spring:
+  config:
+    activate:
+      on-profile: demo
+  datasource:
+    url: "jdbc:h2:file:./instance/demo/campusflow;MODE=MySQL;DATABASE_TO_LOWER=TRUE"
+    username: sa
+    password: ""
+campusflow:
+  storage: instance/demo
+  demo: true
