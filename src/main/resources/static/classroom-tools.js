@@ -147,7 +147,56 @@ export function mountClassroomTools(
             </small>
           `
                     :'';
+            const answerDetails =
+                teacher && q.state === 'closed'
+                    ? `
+        <div class="mt">
+          <h3>学生答题明细</h3>
 
+          ${
+                        q.answer_details && q.answer_details.length
+                            ? q.answer_details.map(item => {
+                                const index = Number(item.selected_option) - 1;
+
+                                const letter =
+                                    index >= 0 && index < 4
+                                        ? 'ABCD'[index]
+                                        : '未作答';
+
+                                const optionText =
+                                    index >= 0 && index < 4
+                                        ? options[index]
+                                        : '';
+
+                                return `
+                      <article class="list-item">
+                        <div class="item-copy">
+                          <b>
+                            ${h(item.student_name || '未知学生')}
+                            ${item.student_code
+                                    ? '（' + h(item.student_code) + '）'
+                                    : ''}
+                          </b>
+
+                          <small>
+                            选择：${letter}
+                            ${optionText ? ' · ' + h(optionText) : ''}
+                          </small>
+
+                          <small>
+                            ${item.is_correct
+                                    ? '回答正确'
+                                    : '回答错误'}
+                          </small>
+                        </div>
+                      </article>
+                    `;
+                            }).join('')
+                            : '<p class="muted">暂时没有学生提交答案。</p>'
+                    }
+        </div>
+        `
+                    : '';
             return `
         <article class="list-item">
           <div class="item-copy">
@@ -167,6 +216,7 @@ export function mountClassroomTools(
             </ol>
 
             ${stats}
+            ${answerDetails}
             ${result}
 
             <div class="actions mt">

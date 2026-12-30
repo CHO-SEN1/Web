@@ -172,6 +172,7 @@ class ClassroomTools {
     /**
      * 获取当前课堂的随堂测验
      */
+
     @GetMapping("/live/{id}/quizzes")
     Map<String, Object> quizzes(
             HttpServletRequest req,
@@ -190,66 +191,96 @@ class ClassroomTools {
         if (teacher) {
 
             rows = db.list("""
-                SELECT q.id,q.question,
-                       q.option_a,q.option_b,
-                       q.option_c,q.option_d,
-                       q.correct_option,q.explanation,
-                       q.state,q.created,
-                       COUNT(a.student_id) AS answer_count,
-                       SUM(
-                           CASE WHEN a.is_correct=TRUE
-                                THEN 1 ELSE 0 END
-                       ) AS correct_count
-                FROM lesson_quizzes q
-                LEFT JOIN lesson_quiz_answers a
-                    ON a.quiz_id=q.id
-                WHERE q.lesson_id=?
-                GROUP BY q.id
-                ORDER BY q.created DESC
-                """, id);
+            SELECT q.id,q.question,
+                   q.option_a,q.option_b,
+                   q.option_c,q.option_d,
+                   q.correct_option,q.explanation,
+                   q.state,q.created,
+                   COUNT(a.student_id) AS answer_count,
+                   SUM(
+                       CASE WHEN a.is_correct=TRUE
+                            THEN 1 ELSE 0 END
+                   ) AS correct_count
+            FROM lesson_quizzes q
+            LEFT JOIN lesson_quiz_answers a
+                ON a.quiz_id=q.id
+            WHERE q.lesson_id=?
+            GROUP BY q.id
+            ORDER BY q.created DESC
+            """, id);
+
+            // 为教师端补充每个学生的具体答题记录
+            List<Map<String, Object>> result = new java.util.ArrayList<>();
+
+            for (Map<String, Object> quiz : rows) {
+
+                Map<String, Object> item =
+                        new LinkedHashMap<>(quiz);
+
+                List<Map<String, Object>> details = db.list("""
+                SELECT
+                    p.name AS student_name,
+                    p.code AS student_code,
+                    a.selected_option,
+                    a.is_correct,
+                    a.submitted_at
+                FROM lesson_quiz_answers a
+                JOIN people p
+                    ON p.id=a.student_id
+                WHERE a.quiz_id=?
+                ORDER BY p.code
+                """, quiz.get("id"));
+
+                item.put("answer_details", details);
+
+                result.add(item);
+            }
+
+            return Map.of("items", result);
 
         } else {
 
             rows = db.list("""
-                SELECT q.id,q.question,
-                       q.option_a,q.option_b,
-                       q.option_c,q.option_d,
-                       q.state,q.created,
-                       a.selected_option,
-                       a.submitted_at,
+            SELECT q.id,q.question,
+                   q.option_a,q.option_b,
+                   q.option_c,q.option_d,
+                   q.state,q.created,
+                   a.selected_option,
+                   a.submitted_at,
 
-                       CASE
-                           WHEN q.state='closed'
-                           THEN a.is_correct
-                           ELSE NULL
-                       END AS is_correct,
+                   CASE
+                       WHEN q.state='closed'
+                       THEN a.is_correct
+                       ELSE NULL
+                   END AS is_correct,
 
-                       CASE
-                           WHEN q.state='closed'
-                           THEN q.correct_option
-                           ELSE NULL
-                       END AS correct_option,
+                   CASE
+                       WHEN q.state='closed'
+                       THEN q.correct_option
+                       ELSE NULL
+                   END AS correct_option,
 
-                       CASE
-                           WHEN q.state='closed'
-                           THEN q.explanation
-                           ELSE ''
-                       END AS explanation
+                   CASE
+                       WHEN q.state='closed'
+                       THEN q.explanation
+                       ELSE ''
+                   END AS explanation
 
-                FROM lesson_quizzes q
-                LEFT JOIN lesson_quiz_answers a
-                    ON a.quiz_id=q.id
-                    AND a.student_id=?
+            FROM lesson_quizzes q
+            LEFT JOIN lesson_quiz_answers a
+                ON a.quiz_id=q.id
+                AND a.student_id=?
 
-                WHERE q.lesson_id=?
-                  AND q.state<>'draft'
+            WHERE q.lesson_id=?
+              AND q.state<>'draft'
 
-                ORDER BY q.created DESC
-                """, person, id);
+            ORDER BY q.created DESC
+            """, person, id);
         }
 
         return Map.of("items", rows);
     }
+
 
     /**
      * 教师创建随堂测验

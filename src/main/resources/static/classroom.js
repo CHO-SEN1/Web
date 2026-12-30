@@ -27,7 +27,31 @@ export async function classroom(id,requested,projector,isCurrent) {
   const roleLabel=teacher?'教师控制台':projector?'教室投影':learner?'学生课堂':'课堂回顾';
   const heading=state.lesson.title;
 
-  const left=`<div class="inline">${projector?'':aBtn('返回','#course/'+state.lesson.section_id,'outline-light')}<div><h1>${h(heading)}</h1><small>${h(state.lesson.course_title+' · '+roleLabel)}</small></div></div>`;
+  const left = `
+<div class="inline">
+
+    ${
+      projector
+          ? aBtn(
+              '← 返回课堂控制台',
+              '#class/' + id,
+              'outline-light'
+          )
+          : aBtn(
+              '返回',
+              '#course/' + state.lesson.section_id,
+              'outline-light'
+          )
+  }
+
+    <div>
+        <h1>${h(heading)}</h1>
+        <small>
+            ${h(state.lesson.course_title + ' · ' + roleLabel)}
+        </small>
+    </div>
+
+</div>`;
 
   root.innerHTML=`<main id="main" class="class-shell ${projector?'projector':''}">
     <header class="class-header">${left}<div class="actions"><span data-room-status></span>${teacher?aBtn('打开投影','#projector/'+id,'outline-light','target="_blank" rel="noopener"')+aBtn('考勤','#attendance/'+id,'outline-light')+aBtn('知识点反馈','#topics/'+id,'outline-light')+btn('开始课堂','light','button','data-start')+btn('结束课堂','outline-light','button','data-end'):''}</div></header>
